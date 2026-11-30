@@ -50,9 +50,21 @@ class LanguageTests(unittest.TestCase):
         with patch('jishocli.api._get', return_value={'responseStatus': 200, 'responseData': {'translatedText': 'cats &amp; dogs'}}):
             self.assertEqual(translate('猫と犬', 'ja', 'en'), 'cats & dogs')
 
-    def test_translation_byte_limit(self):
-        with self.assertRaisesRegex(ApiError, '500'):
-            translate('猫' * 200, 'ja', 'ru')
+    def test_long_text_is_translated_in_chunks(self):
+        calls = []
+
+        def fake(url, timeout=8):
+            calls.append(url)
+            return {'responseStatus': 200, 'responseData': {'translatedText': 'ok'}}
+
+        with patch('jishocli.api._get', side_effect=fake):
+            result = translate('猫' * 200, 'ja', 'ru')
+        self.assertEqual(result, 'ok ok')
+        self.assertGreater(len(calls), 1)
+
+    def test_huge_text_is_rejected(self):
+        with self.assertRaisesRegex(ApiError, 'Слишком длинный'):
+            translate('a' * 20001, 'en', 'ru')
 
     def test_analysis(self):
         rows = analyze('私は学校で食べました。')

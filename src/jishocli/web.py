@@ -13,13 +13,16 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, urlparse
 
 from . import kana, quiz as quiz_engine, exam as exam_engine, conversation as convo_engine
+from . import pronunciation
 from .api import (ApiError, anilist_detail, cached_image, detect_language, fetch_bytes,
                   is_allowed_image_url, kanji_info, kanji_strokes, learn_vocab,
-                  mangadex_chapters, mangadex_pages, mangadex_popular, mangadex_search,
+                  mangadex_chapters, mangadex_languages, mangadex_manga, mangadex_pages,
+                  mangadex_popular, mangadex_search, prefetch_images,
                   search_jisho, search_media, search_topics, search_books, tts_audio, translate)
 from .course import (COURSES, course_by_id, course_of_lesson, course_progress,
                      complete, get_lesson, lesson_neighbors)
 from .quiz import daily_word
+from .tips import TIPS
 from .renderer import save_svg
 from .romaji import phrase_romaji, reading_romaji
 from .storage import Store
@@ -62,6 +65,7 @@ ICONS = {
     "headphones": '<path d="M4 14v-2a8 8 0 0 1 16 0v2"/><rect x="2" y="14" width="4" height="6" rx="2"/><rect x="18" y="14" width="4" height="6" rx="2"/>',
     "heart": '<path d="M20.8 8.6c0 4.2-8.8 9.6-8.8 9.6S3.2 12.8 3.2 8.6a4.6 4.6 0 0 1 8.8-1.8 4.6 4.6 0 0 1 8.8 1.8Z"/>',
     "clock": '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    "gear": '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1A1.7 1.7 0 0 0 9 19.4a1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>',
 }
 
 
@@ -72,16 +76,47 @@ def icon(name: str, size: int = 16) -> str:
 
 
 CSS = """
-:root{color-scheme:light;--accent:#c0392b;--accent-soft:rgba(192,57,43,.1);
+:root{color-scheme:light;--accent:#c0392b;--accent-2:#b98a2f;
+--accent-soft:color-mix(in srgb,var(--accent) 12%,transparent);
 --ink:#22201d;--muted:#7a7165;--line:#e8e2d7;--paper:#f6f3ec;--panel:#fffdf8;
---field:#fffdf8;--soft:#efe9de;--shadow:0 8px 30px rgba(60,45,25,.07);--radius:16px}
+--field:#fffdf8;--soft:#efe9de;--shadow:0 8px 30px rgba(60,45,25,.07);--radius:16px;
+--font-ui:system-ui,-apple-system,"Segoe UI",sans-serif;
+--font-jp:Georgia,"Noto Serif JP",serif;--font-size:15px;--field-scale:1;
+--maxw:1160px;--density:1}
 :root.dark{color-scheme:dark;--ink:#e8e8e8;--muted:#9d9d9d;--line:#333;
 --paper:#141414;--panel:#1d1d1d;--field:#242424;--soft:#2a2a2a;--shadow:0 8px 30px rgba(0,0,0,.35)}
-*{box-sizing:border-box}html{scroll-behavior:smooth}
+:root[data-theme="sepia"]{color-scheme:light;--paper:#f2e7cf;--panel:#fbf4e3;--field:#fffaf0;
+--soft:#e6d8b8;--line:#d6c39a;--ink:#3b3123;--muted:#7d6b4f;--accent:#9c3b22;--accent-2:#7d6517;
+--shadow:0 8px 30px rgba(90,70,30,.12)}
+:root[data-theme="ocean"]{color-scheme:light;--paper:#eaf1f7;--panel:#f8fbfe;--field:#fff;
+--soft:#dbe7f1;--line:#c6d6e4;--ink:#182430;--muted:#5d7285;--accent:#2b6cb0;--accent-2:#0f8b8d;
+--shadow:0 8px 30px rgba(20,50,80,.1)}
+:root[data-theme="sakura"]{color-scheme:light;--paper:#fdf1f3;--panel:#fff9fa;--field:#fff;
+--soft:#f7e3e8;--line:#eed2d9;--ink:#3a2228;--muted:#8a6970;--accent:#c2557a;--accent-2:#8a5a9b;
+--shadow:0 8px 30px rgba(120,50,70,.1)}
+:root[data-theme="night"]{color-scheme:dark;--paper:#141414;--panel:#1d1d1d;--field:#242424;
+--soft:#2a2a2a;--line:#333;--ink:#e8e8e8;--muted:#9d9d9d;--accent:#e05a4f;--accent-2:#d6a84a;
+--shadow:0 8px 30px rgba(0,0,0,.35)}
+:root[data-theme="contrast"]{color-scheme:dark;--paper:#0b0b0b;--panel:#121212;--field:#000;
+--soft:#1b1b1b;--line:#6b6b6b;--ink:#fff;--muted:#cccccc;--accent:#ffcc00;--accent-2:#00e5ff;
+--shadow:0 8px 30px rgba(0,0,0,.6)}
+:root[data-theme="forest"]{color-scheme:light;--paper:#eef4e8;--panel:#f8fbf4;--field:#fff;
+--soft:#dfe9d5;--line:#c9d8bd;--ink:#1f2a1d;--muted:#5f7157;--accent:#3f6b3a;--accent-2:#8a6d2f;
+--shadow:0 8px 30px rgba(30,60,25,.1)}
+:root[data-theme="lavender"]{color-scheme:light;--paper:#f2eefc;--panel:#faf7ff;--field:#fff;
+--soft:#e6ddf7;--line:#d5c8ee;--ink:#241d33;--muted:#6c5f86;--accent:#6b4bb0;--accent-2:#b05a8a;
+--shadow:0 8px 30px rgba(70,40,120,.12)}
+:root[data-theme="midnight"]{color-scheme:dark;--paper:#0f172a;--panel:#16203a;--field:#1d2942;
+--soft:#22304d;--line:#2f3f60;--ink:#e6edf7;--muted:#9fb0c9;--accent:#60a5fa;--accent-2:#f0b45a;
+--shadow:0 8px 30px rgba(0,10,30,.5)}
+:root[data-theme="coffee"]{color-scheme:dark;--paper:#1b1410;--panel:#241a14;--field:#2c211a;
+--soft:#33261d;--line:#43342a;--ink:#f1e5d8;--muted:#bda78f;--accent:#c98a4b;--accent-2:#8fae7a;
+--shadow:0 8px 30px rgba(0,0,0,.45)}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:84px}
 body{margin:0;min-height:100vh;display:flex;flex-direction:column;background:var(--paper);color:var(--ink);
-font:15px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+font-family:var(--font-ui);font-size:var(--font-size);line-height:1.7;-webkit-font-smoothing:antialiased}
 main{flex:1}a{color:var(--accent);text-decoration:none;transition:color .15s}a:hover{color:var(--accent);text-decoration:underline}
-.wrap{width:min(1160px,100% - 48px);margin-inline:auto}
+.wrap{width:min(var(--maxw),100% - 48px);margin-inline:auto}
 .site-header{position:sticky;top:0;z-index:40;background:color-mix(in srgb,var(--panel) 88%,transparent);
 backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
 .header-inner{display:flex;align-items:center;gap:14px;padding:12px 0;flex-wrap:wrap}
@@ -147,7 +182,11 @@ main{padding:0 0 80px}
 .hero{position:relative;overflow:hidden;padding:66px 0 42px;text-align:center}
 .hero:before{content:"";position:absolute;width:420px;height:420px;border-radius:50%;
 background:radial-gradient(circle,var(--accent-soft),transparent 68%);top:-180px;left:50%;transform:translateX(-50%)}
-.hero .kanji-bg{position:absolute;font:220px/1 Georgia,serif;color:var(--accent);opacity:.05;top:-40px;right:6%}
+.hero .kanji-bg{position:absolute;font:220px/1 Georgia,serif;color:var(--accent);opacity:.05;top:-40px;right:6%;
+will-change:transform}
+.hero-glow{position:absolute;width:min(560px,92vw);height:min(560px,92vw);border-radius:50%;top:-220px;left:50%;
+background:radial-gradient(circle,var(--accent-soft),transparent 66%);transform:translate(-50%,0);
+pointer-events:none;will-change:transform}
 .hero h1{position:relative;font:400 clamp(40px,7vw,70px)/1.08 Georgia,serif;margin:0 0 14px;letter-spacing:-.03em}
 .hero p{position:relative;color:var(--muted);max-width:60ch;margin:0 auto 24px}
 .lead{max-width:780px;margin:0 auto 34px;text-align:center}
@@ -157,28 +196,33 @@ background:radial-gradient(circle,var(--accent-soft),transparent 68%);top:-180px
 .btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--ink);
 background:var(--ink);color:var(--paper);padding:10px 17px;border-radius:11px;font:inherit;cursor:pointer;
 transition:transform .16s,background .16s,border-color .16s}
-.btn:hover{background:var(--accent);border-color:var(--accent);color:#fff;text-decoration:none;transform:translateY(-2px)}
+.btn:hover{background:linear-gradient(135deg,var(--accent),var(--accent-2));border-color:var(--accent);
+color:#fff;text-decoration:none;transform:translateY(-2px)}
 .btn.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
 .btn.ghost:hover{border-color:var(--accent);color:var(--accent);background:transparent}
 .btn.sm{padding:7px 12px;font-size:13px;border-radius:9px}
 h2.section{font:400 26px/1.2 Georgia,serif;margin:44px 0 18px}
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
-.card{display:block;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:20px;
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));
+gap:calc(16px * var(--density))}
+.card{display:block;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+padding:calc(20px * var(--density));
 color:var(--ink);box-shadow:var(--shadow);transition:transform .18s,border-color .18s,box-shadow .18s;
 animation:fadeUp .35s ease both}
 .card:hover{transform:translateY(-4px);border-color:var(--accent);box-shadow:0 14px 34px var(--accent-soft);text-decoration:none}
 .card .ico{color:var(--accent);margin-bottom:10px}
 .card h3{margin:0 0 5px;font:20px/1.3 Georgia,serif}.card p{margin:0;color:var(--muted);font-size:14px}
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:22px;box-shadow:var(--shadow)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+padding:calc(22px * var(--density));box-shadow:var(--shadow)}
 .daily{max-width:720px;margin:0 auto 40px;text-align:center;border-left:4px solid var(--accent)}
 .daily .jp{font-size:34px}
-.result{max-width:860px;margin:0 auto;padding:20px 0;border-bottom:1px solid var(--line);animation:fadeUp .25s ease both}
+.result{max-width:860px;margin:0 auto;padding:calc(20px * var(--density)) 0;border-bottom:1px solid var(--line);animation:fadeUp .25s ease both}
 .result h3{margin:0 0 4px;font-size:22px}
-.jp{font-family:Georgia,"Noto Serif JP",serif}.roma{color:var(--accent);font-style:italic}.muted{color:var(--muted)}
+.jp{font-family:var(--font-jp)}.roma{color:var(--accent);font-style:italic}.muted{color:var(--muted)}
 .tag{font-size:11px;color:var(--muted);letter-spacing:.08em;text-transform:uppercase}
 form.search{display:flex;gap:8px;max-width:680px;margin:0 auto;flex-wrap:wrap}
 input,select,textarea{font:inherit;border:1px solid var(--line);background:var(--field);color:var(--ink);
-padding:10px 13px;border-radius:11px;outline:none;transition:border-color .15s,box-shadow .15s}
+padding:calc(10px * var(--field-scale)) calc(13px * var(--field-scale));border-radius:11px;outline:none;
+transition:border-color .15s,box-shadow .15s}
 input:focus,select:focus,textarea:focus{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 form.search input{flex:1;min-width:140px}
 .tabs{display:flex;gap:6px;justify-content:center;flex-wrap:wrap;margin:0 auto 22px}
@@ -231,6 +275,17 @@ border:1px solid var(--line);border-radius:16px;overflow:hidden;box-shadow:var(-
 .draw-wrap canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
 .draw-wrap.compare .draw-guide svg path{stroke:var(--accent);opacity:.85}
 .draw-wrap.compare #user-canvas{opacity:.65}
+.write-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;
+max-width:1000px;margin:0 auto}
+.draw-block{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:10px;
+box-shadow:var(--shadow)}
+.draw-block .draw-wrap{width:100%;margin:0;aspect-ratio:1;border-radius:10px}
+.write-char-label{text-align:center;font:22px/1.2 var(--font-jp);margin-top:6px}
+.write-char-result{text-align:center;font-size:12px;margin:2px 0 0}
+.write-total{max-width:620px;margin:18px auto;text-align:center;background:var(--panel);
+border:1px solid var(--line);border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
+.write-total .num{font:38px/1.2 Georgia,serif;color:var(--accent)}
+@media(max-width:560px){.write-grid{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}}
 .draw-score{max-width:430px;margin:14px auto;text-align:center;background:var(--panel);border:1px solid var(--line);
 border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
 .draw-score .num{font:36px/1.2 Georgia,serif;color:var(--accent)}
@@ -248,6 +303,69 @@ border-radius:var(--radius);padding:16px;box-shadow:var(--shadow)}
 .reader-bar{height:5px;background:var(--soft);border-radius:9px;overflow:hidden;margin:12px 0}
 .reader-bar i{display:block;height:100%;background:var(--accent);transition:width .3s}
 .reader-tools{margin:16px auto 0;max-width:860px}
+.reader-head{display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap;
+margin:0 auto 14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+.reader-title{font:20px/1.3 Georgia,serif;min-width:0;overflow-wrap:anywhere}
+.chapter-nav{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.chapter-nav select,.reader-top select{max-width:170px;padding:7px 10px;font-size:13px;border-radius:9px}
+.mode-row{display:flex;gap:4px;justify-content:center;margin:0 0 12px}
+.mode-row a{padding:5px 12px;border:1px solid var(--line);border-radius:99px;font-size:12px;color:var(--muted);background:var(--panel)}
+.mode-row a.active{background:var(--accent);border-color:var(--accent);color:#fff}
+.reader-pair{display:flex;gap:10px;justify-content:center;align-items:flex-start;flex-wrap:nowrap}
+.reader-pair figure{margin:0;flex:1 1 0;min-width:0}
+.reader-pair img{max-width:100%;height:auto;border-radius:6px;background:#fff}
+.reader-pair figcaption{margin-top:4px;font-size:12px}
+@media(max-width:700px){.reader-pair{flex-wrap:wrap}.reader-pair figure{flex:1 1 100%}}
+.chapter-list{max-width:820px;margin:0 auto;border:1px solid var(--line);border-radius:var(--radius);
+background:var(--panel);overflow:hidden;box-shadow:var(--shadow)}
+.chapter-row{display:flex;gap:12px;align-items:baseline;padding:10px 16px;border-bottom:1px solid var(--line);
+color:var(--ink);font-size:14px}
+.chapter-row:last-child{border-bottom:0}
+.chapter-row:hover{background:var(--soft);text-decoration:none;color:var(--accent)}
+.chapter-num{min-width:44px;color:var(--accent);font-weight:600}
+.chapter-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.progress-card{display:flex;justify-content:space-between;gap:10px;align-items:center;padding:10px 14px;
+border-bottom:1px solid var(--line);font-size:14px}
+.progress-card:last-child{border-bottom:0}
+.progress-card .bar{height:5px;background:var(--soft);border-radius:6px;overflow:hidden;margin-top:5px}
+.progress-card .bar i{display:block;height:100%;background:var(--accent)}
+.trans-form{flex-direction:column;align-items:stretch;max-width:760px}
+.trans-form textarea{width:100%;min-height:86px;resize:vertical}
+.trans-row{display:flex;gap:8px;justify-content:center;flex-wrap:wrap}
+.trans-result{font:400 clamp(22px,3.4vw,34px)/1.35 Georgia,"Noto Serif JP",serif;margin:10px 0}
+.word-grid{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.word-chip{display:flex;flex-direction:column;min-width:92px;padding:8px 11px;border:1px solid var(--line);
+border-radius:10px;background:var(--field)}
+.word-chip b{font:17px Georgia,"Noto Serif JP",serif}
+.word-chip .roma{font-size:12px}.word-chip .muted{font-size:11px}
+.history-list{max-width:820px;margin:0 auto}
+.mora-row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:16px 0}
+.mora{display:flex;flex-direction:column;align-items:center;min-width:54px;padding:8px 10px;border:1px solid var(--line);
+border-radius:12px;background:var(--field);color:var(--ink);cursor:pointer;transition:.16s}
+.mora:hover{border-color:var(--accent);transform:translateY(-2px)}
+.mora b{font:24px/1.2 Georgia,"Noto Serif JP",serif}
+.mora span{font-size:11px;color:var(--accent)}
+.mora.pause{background:var(--accent-soft);border-style:dashed}
+.mora.n{background:var(--soft)}
+.mora.long{background:var(--soft);border-color:var(--accent)}
+.mora-hints{max-width:60ch;margin:12px auto 0;color:var(--muted);font-size:14px;text-align:left}
+.pair-row{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+.pair-word{font-size:24px}
+.pitch-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;max-width:900px;margin:0 auto}
+.pitch-card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:var(--shadow)}
+.pitch-row{display:flex;align-items:flex-end;gap:6px;height:64px;margin:10px 0 4px}
+.pitch-bar{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.pitch-bar i{display:block;width:100%;border-radius:4px 4px 0 0;background:var(--accent)}
+.pitch-bar.high i{height:100%;opacity:.95}.pitch-bar.low i{height:38%;opacity:.4}
+.pitch-bar b{font-weight:400;font-size:12px;color:var(--muted);margin-top:4px}
+@media(max-width:560px){.pair-row{grid-template-columns:1fr}}
+.bars{display:flex;align-items:flex-end;gap:5px;height:110px;margin:12px 0 8px}
+.bar-day{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:4px}
+.bar-day i{display:block;width:100%;min-height:4px;background:var(--accent);border-radius:5px 5px 0 0;opacity:.85}
+.bar-day span{font-size:10px;color:var(--muted)}
+.flash-card .menu-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0}
+.flash-answer{margin:10px 0}
+.flash-answer[open] summary{display:none}
 .ocr-drop{border:2px dashed var(--line);border-radius:var(--radius);padding:36px 18px;text-align:center;
 background:var(--panel);cursor:pointer;transition:.18s}
 .ocr-drop:hover,.ocr-drop.drag{border-color:var(--accent);background:var(--accent-soft)}
@@ -264,6 +382,65 @@ pointer-events:none;overflow-wrap:anywhere;word-break:break-word}
 #trans-panel.open{transform:translateY(0);opacity:1;pointer-events:auto}
 #trans-panel .jp{font-size:20px;line-height:1.5}
 #trans-panel pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}
+::selection{background:var(--accent);color:#fff}
+.settings-grid{display:grid;grid-template-columns:1.25fr .75fr;gap:18px;max-width:1040px;margin:0 auto}
+@media(max-width:880px){.settings-grid{grid-template-columns:1fr}}
+.settings-preview{position:sticky;top:78px;align-self:start}
+.theme-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:10px}
+.theme-card{display:flex;flex-direction:column;gap:8px;align-items:stretch;padding:9px;border:1px solid var(--line);
+border-radius:12px;background:var(--field);color:var(--ink);cursor:pointer;text-align:left;font:inherit}
+.theme-card:hover{border-color:var(--accent)}
+.theme-card.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.theme-swatch{display:block;height:42px;border-radius:8px;border:1px solid var(--line);position:relative;overflow:hidden}
+.theme-swatch i{position:absolute;left:8px;bottom:8px;width:18px;height:18px;border-radius:50%}
+.theme-card b{font-size:13px;font-weight:500}
+.setting-row{display:flex;justify-content:space-between;gap:12px;align-items:center;padding:9px 0;
+border-bottom:1px solid var(--line);font-size:14px}
+.setting-row:last-child{border-bottom:0}
+.setting-row input[type=color]{width:46px;height:32px;padding:2px;border-radius:8px;cursor:pointer}
+.setting-row input[type=range]{width:150px;accent-color:var(--accent)}
+.setting-row select{max-width:220px}
+.setting-row output{min-width:34px;text-align:right;color:var(--muted);font-size:13px}
+.accent-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;padding:8px 0}
+.swatches{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+.swatch{width:24px;height:24px;border-radius:50%;border:2px solid var(--line);padding:0;cursor:pointer;
+transition:transform .15s,outline-color .15s}
+.swatch:hover{transform:scale(1.15)}
+.swatch.active{outline:2px solid var(--ink);outline-offset:2px}
+.font-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
+.font-card{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);
+border-radius:12px;background:var(--field);color:var(--ink);cursor:pointer;text-align:left;font:inherit}
+.font-card:hover{border-color:var(--accent)}
+.font-card.active{border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.font-sample{font-size:20px;line-height:1.3}
+.font-card b{font-size:12px;font-weight:500;color:var(--muted)}
+.notice{max-width:760px;margin:14px auto 0;padding:10px 14px;border-radius:12px;font-size:14px;
+border:1px solid var(--line);background:var(--panel)}
+.notice.ok{border-left:4px solid #3d8b57}
+.notice.warn{border-left:4px solid var(--accent-2,var(--accent))}
+.small{font-size:12px}
+#loadbar{position:fixed;top:0;left:0;height:2px;width:0;background:var(--accent);z-index:200;
+opacity:0;transition:width .3s ease,opacity .25s}
+#loadbar.show{opacity:1}
+.crumbs{display:flex;gap:8px;flex-wrap:wrap;align-items:center;font-size:12px;color:var(--muted);margin:16px 0 0}
+.crumbs a{color:var(--muted)}.crumbs a:hover{color:var(--accent)}
+.crumbs span:before,.crumbs b:before{content:"/ ";color:var(--line);font-weight:400}
+.cmd{position:fixed;inset:0;display:flex;align-items:flex-start;justify-content:center;
+padding:12vh 16px;background:rgba(0,0,0,.45);backdrop-filter:blur(3px);z-index:150;
+opacity:0;visibility:hidden;transition:opacity .18s,visibility .18s}
+.cmd.open{opacity:1;visibility:visible}
+.cmd-box{width:min(560px,100%);background:var(--panel);border:1px solid var(--line);border-radius:16px;
+box-shadow:var(--shadow);overflow:hidden;transform:translateY(-6px);transition:transform .18s}
+.cmd.open .cmd-box{transform:none}
+.cmd-box input{width:100%;border:0;border-bottom:1px solid var(--line);border-radius:0;
+padding:14px 16px;font-size:16px;background:var(--field)}
+.cmd-list{max-height:52vh;overflow-y:auto;padding:6px}
+.cmd-item{display:flex;justify-content:space-between;gap:10px;padding:9px 12px;border-radius:9px;
+color:var(--ink);font-size:14px}
+.cmd-item small{color:var(--muted)}
+.cmd-item.active,.cmd-item:hover{background:var(--soft);color:var(--accent);text-decoration:none}
+.cmd-foot{display:flex;gap:14px;justify-content:center;padding:8px;border-top:1px solid var(--line);
+color:var(--muted);font-size:11px}
 #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);opacity:0;visibility:hidden;
 background:var(--ink);color:var(--paper);padding:9px 16px;border-radius:99px;font-size:13px;z-index:120;
 transition:opacity .2s,transform .2s,visibility .2s;pointer-events:none;max-width:calc(100vw - 32px);text-align:center}
@@ -303,11 +480,24 @@ box-shadow:var(--shadow);z-index:110;max-width:min(420px,90vw)}
 .book-frame-wrap{position:relative;max-width:1000px;margin:16px auto}
 .book-frame{width:100%;height:76vh;border:1px solid var(--line);border-radius:12px;background:#fff}
 .book-frame-wrap:fullscreen .book-frame{height:100vh;border:0;border-radius:0}
+h1,h2,h3{scroll-margin-top:86px}
+.btn{box-shadow:0 1px 0 var(--line)}
+.reader-top{position:sticky;top:64px;z-index:22;background:color-mix(in srgb,var(--paper) 92%,transparent);
+backdrop-filter:blur(10px);padding:8px 0;border-radius:12px}
+@media print{.site-header,footer,.actions,#loadbar,.crumbs,#toast,#palette-dialog,.reader-top{display:none!important}
+body{background:#fff;color:#000}.panel,.result,.card{box-shadow:none;border-color:#ccc}}
+.site-header.scrolled{box-shadow:0 10px 30px rgba(0,0,0,.10)}
+:root.dark .site-header.scrolled{box-shadow:0 10px 32px rgba(0,0,0,.55)}
+.reveal{opacity:0;transform:translateY(16px)}
+.reveal.in{opacity:1;transform:none;transition:opacity .6s ease,transform .6s cubic-bezier(.2,.7,.3,1)}
 @keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+html.smooth-off{scroll-behavior:auto}
+html.no-motion *,html.no-motion *::before,html.no-motion *::after{
+animation:none!important;transition:none!important;scroll-behavior:auto!important}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 @media(max-width:1180px){.nav{display:none}.header-inner{gap:10px}}
 @media(max-width:820px){.head-search{display:none}.header-inner{padding:10px 0}}
-@media(max-width:700px){.wrap{width:min(100% - 28px,1160px)}.hero{padding:40px 0 28px}
+@media(max-width:700px){.wrap{width:min(100% - 28px,var(--maxw))}.hero{padding:40px 0 28px}
 #trans-panel{left:12px;right:12px;bottom:12px;width:auto;max-width:none;max-height:62vh}
 .header-inner{padding:9px 0}.controls{gap:5px}.theme-toggle{padding:6px}.theme-toggle span{display:none}
 .grid{grid-template-columns:1fr 1fr;gap:12px}.footer-grid{grid-template-columns:1fr 1fr;gap:18px}
@@ -320,12 +510,71 @@ box-shadow:var(--shadow);z-index:110;max-width:min(420px,90vw)}
 """
 
 JS = """
-(function(){const dark=localStorage.getItem('jishocli-theme')==='dark';if(dark)document.documentElement.classList.add('dark');
-const a=localStorage.getItem('jishocli-accent');if(a)document.documentElement.style.setProperty('--accent',a);
-document.addEventListener('DOMContentLoaded',()=>{const x=document.getElementById('theme-dark');if(x)x.checked=dark;});})();
-function theme(dark){document.documentElement.classList.toggle('dark',dark);localStorage.setItem('jishocli-theme',dark?'dark':'light');}
-function setAccent(c){document.documentElement.style.setProperty('--accent',c);localStorage.setItem('jishocli-accent',c);
-document.getElementById('palette')?.classList.remove('open');}
+const SETTINGS_KEY='jishocli:settings';
+const CSS_KEYS={accent:'--accent',accent2:'--accent-2',ink:'--ink',paper:'--paper'};
+const FONTS_UI={system:'system-ui,-apple-system,"Segoe UI",sans-serif',
+serif:'Georgia,"Times New Roman",serif',
+mono:'ui-monospace,SFMono-Regular,Menlo,monospace',
+humanist:'"Trebuchet MS","Segoe UI",Verdana,sans-serif',
+classic:'Verdana,Geneva,sans-serif'};
+const FONTS_JP={serif:'Georgia,"Noto Serif JP","Yu Mincho",serif',
+sans:'"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif',
+rounded:'"Hiragino Maru Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif'};
+function defaultTheme(){return (window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches)?'night':'paper';}
+function loadSettings(){let s={};try{s=JSON.parse(localStorage.getItem(SETTINGS_KEY)||'{}')||{};}catch(e){}
+const legacy=localStorage.getItem('jishocli-theme');
+if(!s.theme)s.theme=legacy==='dark'?'night':(legacy==='light'?'paper':defaultTheme());
+if(!s.accent){const a=localStorage.getItem('jishocli-accent');if(a)s.accent=a;}
+return s;}
+function persistSettings(s){try{localStorage.setItem(SETTINGS_KEY,JSON.stringify(s));}catch(e){}}
+function applySettings(s){const r=document.documentElement,theme=s.theme||'paper';
+r.setAttribute('data-theme',theme);r.classList.toggle('dark',theme==='night'||theme==='contrast');
+const set=(k,v)=>{if(v)r.style.setProperty(k,v);else r.style.removeProperty(k);};
+set('--accent',s.accent);set('--accent-2',s.accent2);set('--ink',s.ink);set('--paper',s.paper);
+set('--font-ui',FONTS_UI[s.fontUI]);set('--font-jp',FONTS_JP[s.fontJP]);
+set('--font-size',s.fontSize?s.fontSize+'px':'');set('--field-scale',s.fieldScale||'');
+set('--radius',s.radius?s.radius+'px':'');
+set('--maxw',s.maxw?s.maxw+'px':'');set('--density',s.density||'');
+r.classList.toggle('no-motion',s.motion===false);r.classList.toggle('smooth-off',s.smooth===false);
+const x=document.getElementById('theme-dark');if(x)x.checked=theme==='night'||theme==='contrast';}
+function updateSettings(patch){const s={...loadSettings(),...patch};persistSettings(s);applySettings(s);return s;}
+function pickTheme(name){updateSettings({theme:name,accent:'',accent2:'',ink:'',paper:''});
+document.querySelectorAll('.theme-card').forEach(el=>el.classList.toggle('active',el.dataset.themeChoice===name));
+toast('Тема применена');}
+function resetSettings(){try{localStorage.removeItem(SETTINGS_KEY);localStorage.removeItem('jishocli-theme');
+localStorage.removeItem('jishocli-accent');}catch(e){}location.reload();}
+function hexColor(value){if(!value)return '';value=String(value).trim();
+if(value.startsWith('#')){if(value.length===4)return '#'+value[1]+value[1]+value[2]+value[2]+value[3]+value[3];return value;}
+const m=value.match(/rgba?\\((\\d+)[,\\s]+(\\d+)[,\\s]+(\\d+)/);if(!m)return '';
+const h=n=>Number(n).toString(16).padStart(2,'0');return '#'+h(m[1])+h(m[2])+h(m[3]);}
+function cssVar(name){return hexColor(getComputedStyle(document.documentElement).getPropertyValue(name));}
+function bindSettings(){const page=document.getElementById('settings-page');if(!page)return;
+const s=loadSettings();
+page.querySelectorAll('[data-setting]').forEach(el=>{const key=el.dataset.setting;
+if(el.type==='checkbox'){el.checked=s[key]!==false;}
+else if(el.type==='color'){el.value=s[key]||cssVar(CSS_KEYS[key])||el.value;}
+else if(s[key]!==undefined&&s[key]!==''){el.value=s[key];}
+if(el.type==='range'){const out=document.getElementById('out-'+key);if(out)out.textContent=el.value;}
+const handler=()=>{let v=el.type==='checkbox'?el.checked:el.value;
+if(el.type==='range'){v=Number(v);const out=document.getElementById('out-'+key);if(out)out.textContent=v;}
+updateSettings({[key]:v});};
+el.addEventListener('input',handler);el.addEventListener('change',handler);});
+page.querySelectorAll('.theme-card').forEach(el=>el.classList.toggle('active',el.dataset.themeChoice===(s.theme||'paper')));
+const accent=s.accent||cssVar('--accent'),accent2=s.accent2||cssVar('--accent-2');
+page.querySelectorAll('.swatch').forEach(el=>{const kind=el.dataset.color===accent2?'accent2':'accent';
+el.classList.toggle('active',String(el.dataset.color).toLowerCase()===(kind==='accent2'?accent2:accent).toLowerCase());});
+page.querySelectorAll('.font-card').forEach(el=>{const kind=el.dataset.fontKind;
+const current=kind==='fontUI'?(s.fontUI||'system'):(s.fontJP||'serif');
+el.classList.toggle('active',el.dataset.fontValue===current);});}
+function theme(dark){try{localStorage.setItem('jishocli-theme',dark?'dark':'light');}catch(e){}
+updateSettings({theme:dark?'night':'paper',accent:'',accent2:'',ink:'',paper:''});}
+function setAccent(c){try{localStorage.setItem('jishocli-accent',c);}catch(e){}
+updateSettings({accent:c});document.getElementById('palette')?.classList.remove('open');}
+function pickAccent(kind,color,btn){updateSettings({[kind]:color});
+const row=btn.closest('.swatches');if(row)row.querySelectorAll('.swatch').forEach(el=>el.classList.toggle('active',el.dataset.color===color));
+const input=document.querySelector('[data-setting="'+kind+'"]');if(input)input.value=color;}
+function pickFont(kind,value,btn){updateSettings({[kind]:value});
+document.querySelectorAll('.font-card[data-font-kind="'+kind+'"]').forEach(el=>el.classList.toggle('active',el.dataset.fontValue===value));}
 function togglePalette(){document.getElementById('palette')?.classList.toggle('open');}
 function setDrawer(open){const d=document.getElementById('drawer'),o=document.getElementById('drawer-overlay');
 if(!d||!o)return;d.classList.toggle('open',open);o.classList.toggle('open',open);
@@ -345,12 +594,12 @@ const panel=document.getElementById('trans-panel');if(panel?.classList.contains(
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeDrawer();closeTrans();}});
 window.addEventListener('resize',()=>{if(window.innerWidth>1180)closeDrawer();});
 let ttsToken=0;
-function speak(text,rate){const a=document.getElementById('tts-audio');if(!a||!text)return;
-const token=++ttsToken;a.pause();a.src='/api/tts?q='+encodeURIComponent(text);a.load();
+function speak(text,rate,slow){const a=document.getElementById('tts-audio');if(!a||!text)return;
+const token=++ttsToken;a.pause();a.src='/api/tts?q='+encodeURIComponent(text)+(slow?'&slow=1':'');a.load();
 a.oncanplay=()=>{if(token!==ttsToken)return;a.playbackRate=rate||1;
 a.play().catch(()=>toast('Не удалось воспроизвести озвучку'));};
 a.onerror=()=>{if(token===ttsToken)toast('Озвучка временно недоступна');};}
-function speakSlow(text){speak(text,.62);}
+function speakSlow(text){speak(text,1,true);}
 function toast(message){const el=document.getElementById('toast');if(!el)return;
 el.textContent=message;el.classList.add('show');clearTimeout(window.toastTimer);
 window.toastTimer=setTimeout(()=>el.classList.remove('show'),2600);}
@@ -359,6 +608,7 @@ async function quickTranslate(btn){const text=btn.dataset.text,to=btn.dataset.to
 const p=document.getElementById('trans-panel'),b=document.getElementById('trans-body');if(!p||!b)return;
 p.classList.add('open');b.innerHTML='Перевожу…';
 try{const r=await fetch('/api/translate?q='+encodeURIComponent(text)+'&to='+to);const d=await r.json();
+if(!d.error){pushTranslation({text,result:d.result,source:d.source,target:d.target});renderTranslations();}
 b.innerHTML=d.error?esc(d.error):'<span class="tag">'+esc(d.source)+' → '+esc(d.target)+'</span>'+
 '<div class="jp">'+esc(d.result)+'</div>'+(d.romaji?'<div class="roma">'+esc(d.romaji)+'</div>':'')+
 '<div class="actions" style="justify-content:flex-start;margin-top:8px;flex-wrap:wrap">'+
@@ -389,7 +639,62 @@ const tick=()=>{const m=String(Math.floor(left/60)).padStart(2,'0'),s=String(lef
 el.textContent=m+':'+s;if(left<=0){document.getElementById('exam-form')?.submit();return;}left--;};tick();setInterval(tick,1000);}
 function toggleTheater(){document.querySelector('.reader-shell')?.classList.toggle('theater');}
 function toggleFocus(){toggleTheater();}
+function initMotion(){const doc=document.documentElement;
+const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(reduce||doc.classList.contains('no-motion'))return;
+const nodes=[...document.querySelectorAll('.result,.panel,.lesson,.quiz-q,.daily')]
+.filter(el=>!el.classList.contains('settings-preview'));
+if('IntersectionObserver' in window&&nodes.length){
+const io=new IntersectionObserver(entries=>{entries.forEach(en=>{
+if(en.isIntersecting){en.target.classList.add('in');io.unobserve(en.target);}});},
+{rootMargin:'0px 0px -6% 0px',threshold:0.06});
+nodes.forEach((el,i)=>{el.classList.add('reveal');el.style.transitionDelay=Math.min((i%5)*45,180)+'ms';io.observe(el);});}
+else nodes.forEach(el=>el.classList.add('in'));
+const header=document.querySelector('.site-header'),kanji=document.querySelector('.hero .kanji-bg'),
+glow=document.querySelector('.hero-glow');let ticking=false;
+function paint(){const y=window.scrollY||0;
+if(header)header.classList.toggle('scrolled',y>8);
+if(!doc.classList.contains('no-motion')){if(kanji)kanji.style.transform='translate3d(0,'+(y*0.10)+'px,0)';
+if(glow)glow.style.transform='translate(-50%,'+(y*0.16)+'px)';}
+ticking=false;}
+function onScroll(){if(ticking)return;ticking=true;requestAnimationFrame(paint);}
+window.addEventListener('scroll',onScroll,{passive:true});paint();}
 function toggleShortcuts(){document.getElementById('shortcuts')?.classList.toggle('open');}
+let cmdChoices=[],cmdIndex=0;
+function openPalette(){const d=document.getElementById('palette-dialog');if(!d)return;
+d.classList.add('open');const i=document.getElementById('cmd-input');if(i){i.value='';}
+renderPalette('');setTimeout(()=>i&&i.focus(),20);}
+function closePalette(){document.getElementById('palette-dialog')?.classList.remove('open');}
+function renderPalette(query){const box=document.getElementById('cmd-list');if(!box)return;
+const q=(query||'').trim().toLowerCase();
+cmdChoices=(window.PALETTE_ITEMS||[]).filter(x=>!q||(x.label+' '+x.group+' '+x.href).toLowerCase().includes(q));
+cmdIndex=0;
+box.innerHTML=cmdChoices.length?cmdChoices.map((x,i)=>'<a class="cmd-item'+(i===0?' active':'')+
+'" href="'+esc(x.href)+'"><span>'+esc(x.label)+'</span><small>'+esc(x.group)+'</small></a>').join('')
+:'<p class="muted" style="padding:12px">Ничего не найдено. Попробуйте другое слово.</p>';}
+function movePalette(step){if(!cmdChoices.length)return;
+cmdIndex=(cmdIndex+step+cmdChoices.length)%cmdChoices.length;
+document.querySelectorAll('.cmd-item').forEach((el,i)=>el.classList.toggle('active',i===cmdIndex));
+document.querySelector('.cmd-item.active')?.scrollIntoView({block:'nearest'});}
+function loadStart(){const b=document.getElementById('loadbar');if(!b)return;
+b.classList.add('show');b.style.width='16%';setTimeout(()=>{if(b.classList.contains('show'))b.style.width='72%';},240);}
+function loadEnd(){const b=document.getElementById('loadbar');if(!b)return;
+b.style.width='100%';setTimeout(()=>{b.classList.remove('show');b.style.width='0';},240);}
+document.addEventListener('keydown',e=>{
+if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();openPalette();return;}
+const dlg=document.getElementById('palette-dialog');if(!dlg||!dlg.classList.contains('open'))return;
+if(e.key==='Escape'){e.preventDefault();closePalette();}
+else if(e.key==='ArrowDown'){e.preventDefault();movePalette(1);}
+else if(e.key==='ArrowUp'){e.preventDefault();movePalette(-1);}
+else if(e.key==='Enter'){const a=document.querySelector('.cmd-item.active');
+if(a){e.preventDefault();location.href=a.getAttribute('href');}}});
+document.addEventListener('click',e=>{const a=e.target.closest('a');if(!a)return;
+const href=a.getAttribute('href')||'';
+if(!href||href.startsWith('#')||href.startsWith('javascript')||a.target==='_blank'||a.hasAttribute('download'))return;
+if(href.startsWith('/download')||href.startsWith('/export'))return;
+if(href.startsWith('/')||a.origin===location.origin)loadStart();});
+document.addEventListener('submit',e=>{if(e.target.matches('form'))loadStart();});
+window.addEventListener('pageshow',loadEnd);
 function toggleBookFullscreen(){const w=document.querySelector('.book-frame-wrap');
 if(!document.fullscreenElement)w?.requestFullscreen?.();else document.exitFullscreen?.();}
 const EKEY='jishocli:exam-history';
@@ -447,23 +752,84 @@ document.getElementById('draw-result').innerHTML='';};
 document.getElementById('draw-toggle').onclick=()=>{const g=wrap.querySelector('.draw-guide');g.style.display=g.style.display==='none'?'':'none';};
 document.getElementById('draw-check').onclick=()=>{const guide=wrap.querySelector('.draw-guide svg'),out=document.getElementById('draw-result');
 if(!guide){out.textContent='Образец недоступен';return;}
-const w=c.width,h=c.height,off=document.createElement('canvas');off.width=w;off.height=h;
-const o=off.getContext('2d'),vb=guide.viewBox.baseVal,s=Math.min(w/vb.width,h/vb.height)*.88;
-o.translate((w-vb.width*s)/2,(h-vb.height*s)/2);o.scale(s,s);o.lineWidth=9;o.lineCap='round';o.lineJoin='round';o.strokeStyle='#000';
-guide.querySelectorAll('path').forEach(p=>{try{o.stroke(new Path2D(p.getAttribute('d')));}catch(e){}});
-const g=o.getImageData(0,0,w,h).data,u=ctx.getImageData(0,0,w,h).data;
-let gt=0,gh=0,ut=0,uh=0;for(let i=3;i<g.length;i+=4){const gp=g[i]>40,up=u[i]>40;
-if(gp){gt++;if(up)gh++;}if(up){ut++;if(gp)uh++;}}
-if(!ut){out.innerHTML='Нарисуйте знак и нажмите «Проверить».';return;}
-const cov=gt?gh/gt:0,pre=ut?uh/ut:0,f=2*cov*pre/Math.max(cov+pre,1e-6),pct=Math.round(f*100);
-if(diff){const dctx=diff.getContext('2d');dctx.clearRect(0,0,w,h);const img=dctx.createImageData(w,h);
-for(let i=0;i<g.length;i+=4){const gp=g[i+3]>40,up=u[i+3]>40;
-if(gp&&up){img.data[i]=61;img.data[i+1]=139;img.data[i+2]=87;img.data[i+3]=110;}
-else if(gp){img.data[i]=192;img.data[i+1]=57;img.data[i+2]=43;img.data[i+3]=110;}
-else if(up){img.data[i]=59;img.data[i+1]=91;img.data[i+2]=219;img.data[i+3]=110;}}
+const res=scoreDrawing(guide,ctx,c.width,c.height);
+if(res.empty){out.innerHTML='Нарисуйте знак и нажмите «Проверить».';return;}
+if(diff){const dctx=diff.getContext('2d');dctx.clearRect(0,0,c.width,c.height);const img=dctx.createImageData(c.width,c.height);
+const data=img.data;
+for(let p=0;p<c.width*c.height;p++){const gp=res.guideMask[p],up=res.userMask[p],nearG=res.nearGuide[p],nearU=res.nearUser[p];
+if(!gp&&!up)continue;
+let r=61,g=139,b=87,a=110;
+if(gp&&!nearU){r=192;g=57;b=43;}
+else if(up&&!nearG){r=59;g=91;b=219;}
+const i=p*4;data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=a;}
 dctx.putImageData(img,0,0);}
-const msg=pct>=80?'Отлично, знак узнаваем.':pct>=55?'Хорошо, уточните пропорции.':'Попробуйте ещё раз по порядку черт.';
-out.innerHTML='<div class="num">'+pct+'%</div><div class="muted">покрытие '+Math.round(cov*100)+'% · точность '+Math.round(pre*100)+'%</div><p>'+msg+'</p>';};}
+const msg=res.pct>=85?'Отлично, знак уверенно узнаваем.':res.pct>=65?'Хорошо: уточните пропорции и порядок черт.':res.pct>=45?'Похоже: проверьте наклон и длину штрихов.':'Попробуйте ещё раз, ведя линию по образцу.';
+out.innerHTML='<div class="num">'+res.pct+'%</div><div class="muted">покрытие '+Math.round(res.cov*100)+'% · точность '+Math.round(res.pre*100)+'% · допуск '+res.tolerance+' px</div><p>'+msg+'</p>';};}
+function nearMask(mask,w,h,r){const integral=new Uint32Array((w+1)*(h+1));
+for(let y=0;y<h;y++){let row=0;for(let x=0;x<w;x++){row+=mask[y*w+x];integral[(y+1)*(w+1)+x+1]=integral[y*(w+1)+x+1]+row;}}
+const out=new Uint8Array(w*h);
+for(let y=0;y<h;y++){const y0=Math.max(0,y-r),y1=Math.min(h-1,y+r);
+for(let x=0;x<w;x++){const x0=Math.max(0,x-r),x1=Math.min(w-1,x+r);
+const sum=integral[(y1+1)*(w+1)+x1+1]-integral[y0*(w+1)+x1+1]-integral[(y1+1)*(w+1)+x0]+integral[y0*(w+1)+x0];
+if(sum>0)out[y*w+x]=1;}}
+return out;}
+function scoreDrawing(guideSvg,userCtx,w,h){const vb=guideSvg.viewBox.baseVal||{width:109,height:109};
+const off=document.createElement('canvas');off.width=w;off.height=h;
+const o=off.getContext('2d'),s=Math.min(w/vb.width,h/vb.height)*.88;
+o.translate((w-vb.width*s)/2,(h-vb.height*s)/2);o.scale(s,s);
+o.lineWidth=10;o.lineCap='round';o.lineJoin='round';o.strokeStyle='#000';
+guideSvg.querySelectorAll('path').forEach(p=>{try{o.stroke(new Path2D(p.getAttribute('d')));}catch(e){}});
+const g=o.getImageData(0,0,w,h).data,u=userCtx.getImageData(0,0,w,h).data;
+const gm=new Uint8Array(w*h),um=new Uint8Array(w*h);let gt=0,ut=0;
+for(let i=0,p=0;i<g.length;i+=4,p++){if(g[i+3]>35){gm[p]=1;gt++;}if(u[i+3]>35){um[p]=1;ut++;}}
+if(ut<12)return {empty:true,pct:0,cov:0,pre:0,guideMask:gm,userMask:um,nearGuide:um,nearUser:um,tolerance:0};
+const r=Math.max(5,Math.round(Math.min(w,h)*0.055));
+const nearG=nearMask(gm,w,h,r),nearU=nearMask(um,w,h,r);let gh=0,uh=0;
+for(let p=0;p<w*h;p++){if(gm[p]&&nearU[p])gh++;if(um[p]&&nearG[p])uh++;}
+const cov=gt?gh/gt:0,pre=ut?uh/ut:0;
+const blend=Math.max(0,Math.min(1,0.65*cov+0.35*pre));
+const pct=Math.round(100*Math.pow(blend,0.85));
+return {pct,cov,pre,tolerance:r,guideMask:gm,userMask:um,nearGuide:nearG,nearUser:nearU};}
+function setupWriteBlock(block){const wrap=block.querySelector('.draw-wrap'),c=block.querySelector('.user-canvas');
+if(!wrap||!c)return null;const ctx=c.getContext('2d');
+function resize(){c.width=wrap.clientWidth;c.height=wrap.clientHeight;
+ctx.lineWidth=Math.max(4,c.width/60);ctx.lineCap='round';ctx.lineJoin='round';
+ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#c0392b';}
+resize();let drawing=false;
+const pos=e=>{const r=c.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+c.addEventListener('pointerdown',e=>{drawing=true;c.setPointerCapture(e.pointerId);ctx.beginPath();
+const[x,y]=pos(e);ctx.moveTo(x,y);});
+c.addEventListener('pointermove',e=>{if(!drawing)return;const[x,y]=pos(e);ctx.lineTo(x,y);ctx.stroke();});
+c.addEventListener('pointerup',()=>drawing=false);
+c.addEventListener('pointercancel',()=>drawing=false);
+return {ctx,c,wrap,guide:wrap.querySelector('.draw-guide svg'),resize};}
+function initWrite(){const grid=document.getElementById('write-grid');if(!grid)return;
+const blocks=[...grid.querySelectorAll('.draw-block')].map(block=>({block,draw:setupWriteBlock(block)}))
+.filter(item=>item.draw);grid._blocks=blocks;
+const best=localStorage.getItem('jishocli:writing:'+(grid.dataset.text||''));
+const out=document.getElementById('write-total');
+if(best&&out)out.innerHTML='<p class="muted">Лучший результат для этой фразы: <b>'+best+'%</b></p>';
+let lastW=grid.clientWidth;
+window.addEventListener('resize',()=>{const w=grid.clientWidth;if(Math.abs(w-lastW)<30)return;lastW=w;
+blocks.forEach(({draw})=>{draw.resize();draw.ctx.clearRect(0,0,draw.c.width,draw.c.height);});});}
+function checkWriting(){const grid=document.getElementById('write-grid');if(!grid||!grid._blocks)return;
+let total=0,count=0;
+grid._blocks.forEach(({block,draw})=>{const res=draw.guide?scoreDrawing(draw.guide,draw.ctx,draw.c.width,draw.c.height):null;
+const cell=block.querySelector('.write-char-result');
+if(!res||res.empty){if(cell)cell.textContent='—';return;}
+total+=res.pct;count++;if(cell)cell.textContent=res.pct+'%';});
+const out=document.getElementById('write-total');
+if(!count){out.innerHTML='<p class="muted">Нарисуйте хотя бы один знак.</p>';return;}
+const avg=Math.round(total/count);
+const msg=avg>=85?'Отличная работа — слово читается уверенно.':avg>=65?'Хорошо: проверьте пропорции отдельных знаков.':avg>=45?'Неплохо: повторите знаки с низкой оценкой.':'Попробуйте ещё раз по порядку черт.';
+out.innerHTML='<div class="num">'+avg+'%</div><div class="muted">средняя оценка по '+count+' знакам</div><p>'+msg+'</p>';
+const key='jishocli:writing:'+(grid.dataset.text||'');const prev=Number(localStorage.getItem(key)||0);
+if(avg>prev){try{localStorage.setItem(key,String(avg));}catch(e){}}}
+function clearWriting(){const grid=document.getElementById('write-grid');if(!grid||!grid._blocks)return;
+grid._blocks.forEach(({block,draw})=>{draw.ctx.clearRect(0,0,draw.c.width,draw.c.height);
+const cell=block.querySelector('.write-char-result');if(cell)cell.textContent='—';});
+const out=document.getElementById('write-total');
+if(out)out.innerHTML='<p class="muted">Нарисуйте знаки и нажмите «Проверить всё».</p>';}
 function animateStrokes(){const svg=document.querySelector('.draw-guide svg');if(!svg)return;
 const paths=[...svg.querySelectorAll('path')],guide=document.querySelector('.draw-guide');guide.style.display='';
 paths.forEach(p=>{const len=p.getTotalLength();p.style.strokeDasharray=len;p.style.strokeDashoffset=len;p.style.transition='none';});
@@ -511,6 +877,44 @@ const list=getBookmarks();if(!list.length){box.innerHTML='<p class="muted">За�
 box.innerHTML=list.map((b,i)=>'<div class="bookmark"><a href="/read?id='+encodeURIComponent(b.manga)+'&chapter='+encodeURIComponent(b.chapter)+'&page='+b.page+'">'+
 esc(b.title||'Манга')+' · гл. '+esc(b.chapter)+' · стр. '+b.page+'</a><button class="btn-icon" onclick="removeBookmark('+i+')"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div>').join('');}
 function removeBookmark(i){const l=getBookmarks();l.splice(i,1);localStorage.setItem(BKEY,JSON.stringify(l));renderBookmarks();}
+const TKEY='jishocli:translations';
+function getTranslations(){try{return JSON.parse(localStorage.getItem(TKEY)||'[]');}catch(e){return[];}}
+function pushTranslation(item){if(!item||!item.text||!item.result)return;
+const list=getTranslations().filter(x=>!(x.text===item.text&&x.target===item.target));
+list.unshift({...item,ts:Date.now()});try{localStorage.setItem(TKEY,JSON.stringify(list.slice(0,12)));}catch(e){}}
+function saveTranslation(){const el=document.querySelector('[data-translation]');if(el)pushTranslation(JSON.parse(el.dataset.translation));}
+function renderTranslations(){const box=document.getElementById('trans-history');if(!box)return;
+const list=getTranslations();if(!list.length){box.innerHTML='<p class="muted">Здесь появятся последние переводы.</p>';return;}
+box.innerHTML=list.map((t,i)=>'<div class="bookmark"><a href="/translate?q='+encodeURIComponent(t.text)+
+'&to='+encodeURIComponent(t.target||'')+'">'+esc((t.text||'').slice(0,60))+'</a><span class="muted">'+
+esc((t.result||'').slice(0,60))+'</span><button class="btn-icon" onclick="removeTranslation('+i+')">×</button></div>').join('');}
+function removeTranslation(i){const l=getTranslations();l.splice(i,1);localStorage.setItem(TKEY,JSON.stringify(l));renderTranslations();}
+function clearTranslate(){const f=document.querySelector('.trans-form textarea');if(f){f.value='';f.focus();}}
+const PKEY='jishocli:progress';
+function getProgress(){try{return JSON.parse(localStorage.getItem(PKEY)||'[]');}catch(e){return[];}}
+function saveProgress(){const el=document.querySelector('[data-progress]');if(!el)return;
+const d=JSON.parse(el.dataset.progress),list=getProgress().filter(x=>x.manga!==d.manga);
+list.unshift({...d,ts:Date.now()});try{localStorage.setItem(PKEY,JSON.stringify(list.slice(0,24)));}catch(e){}}
+function renderProgress(){const box=document.getElementById('reading-progress');if(!box)return;
+const list=getProgress();if(!list.length){box.innerHTML='<p class="muted">Здесь появятся открытые главы — начните читать.</p>';return;}
+box.innerHTML=list.map((p,i)=>{const pct=Math.min(100,Math.round(100*(p.page||1)/Math.max(p.total||1,1)));
+return '<div class="progress-card"><div style="min-width:0;flex:1"><a href="/read?id='+encodeURIComponent(p.manga)+
+'&chapter='+encodeURIComponent(p.chapter)+'&lang='+encodeURIComponent(p.lang||'en')+'&page='+(p.page||1)+'">'+
+esc(p.title||'Манга')+'</a><div class="muted">гл. '+esc(p.chapterLabel||'—')+' · стр. '+(p.page||1)+' из '+(p.total||'?')+
+'</div><div class="bar"><i style="width:'+pct+'%"></i></div></div>'+
+'<button class="btn ghost sm" onclick="forgetProgress('+i+')">Убрать</button></div>';}).join('');}
+function forgetProgress(i){const l=getProgress();l.splice(i,1);localStorage.setItem(PKEY,JSON.stringify(l));renderProgress();renderHomeProgress();}
+function renderHomeProgress(){const box=document.getElementById('home-progress');if(!box)return;
+const list=getProgress(),wrap=document.getElementById('home-progress-wrap');
+if(!list.length){if(wrap)wrap.style.display='none';return;}
+if(wrap)wrap.style.display='';
+const p=list[0],pct=Math.min(100,Math.round(100*(p.page||1)/Math.max(p.total||1,1)));
+box.innerHTML='<a class="card" href="/read?id='+encodeURIComponent(p.manga)+'&chapter='+encodeURIComponent(p.chapter)+
+'&lang='+encodeURIComponent(p.lang||'en')+'&page='+(p.page||1)+'"><h3>'+esc(p.title||'Манга')+'</h3>'+
+'<p class="muted">гл. '+esc(p.chapterLabel||'—')+' · стр. '+(p.page||1)+' из '+(p.total||'?')+'</p>'+
+'<div class="progress" style="margin:10px 0 0"><i style="width:'+pct+'%"></i></div></a>'+
+(list.length>1?'<p class="muted" style="margin-top:8px">Ещё в истории: '+(list.length-1)+
+' — <a href="/reader">вся читалка</a></p>':'');}
 const FKEY='jishocli:favs';
 function getFavs(){try{return JSON.parse(localStorage.getItem(FKEY)||'[]');}catch(e){return[];}}
 function toggleFav(href,title){const list=getFavs(),exists=list.some(f=>f.href===href);
@@ -552,7 +956,17 @@ const text=cleanOCR(r.data.text);document.getElementById('panel-text').value=tex
 const v=document.getElementById('ocr-vocab-text');if(v)v.value=text;
 out.innerHTML='<span class="tag">уверенность '+Math.round(r.data.confidence||0)+'%</span><pre class="ocr-text">'+esc(text||'(пусто)')+'</pre>';
 translatePanel();}catch(e){out.textContent='OCR ошибка: '+e.message;}}
-document.addEventListener('DOMContentLoaded',()=>{initDraw();renderBookmarks();renderFavs();renderExamHistory();readerKeys();
+document.addEventListener('DOMContentLoaded',()=>{bindSettings();applySettings(loadSettings());
+initDraw();initWrite();initMotion();renderBookmarks();renderFavs();renderExamHistory();readerKeys();
+renderProgress();saveProgress();renderHomeProgress();renderTranslations();saveTranslation();
+const cmdInput=document.getElementById('cmd-input');
+if(cmdInput)cmdInput.addEventListener('input',e=>renderPalette(e.target.value));
+const paletteDialog=document.getElementById('palette-dialog');
+if(paletteDialog)paletteDialog.addEventListener('click',e=>{if(e.target===paletteDialog)closePalette();});
+const transSel=document.getElementById('trans-to');
+if(transSel){const saved=localStorage.getItem('jishocli:trans-target');
+if(saved!==null&&transSel.value===''&&!new URLSearchParams(location.search).get('to'))transSel.value=saved;
+transSel.addEventListener('change',()=>localStorage.setItem('jishocli:trans-target',transSel.value));}
 if(document.body.classList.contains('reader-init-theater'))toggleTheater();
 const bm=document.querySelector('[data-bookmark]');if(bm){const d=JSON.parse(bm.dataset.bookmark);
 if(!getBookmarks().some(x=>x.chapter===d.chapter))saveBookmark();}
@@ -563,13 +977,17 @@ zone.addEventListener('dragleave',()=>zone.classList.remove('drag'));zone.addEve
 NAV_GROUPS = [
     ("Обучение", [("/learn", "Курсы", "book"), ("/exam", "Экзамен", "quiz"),
                   ("/quiz", "Тесты", "quiz"), ("/cards", "Карточки", "cards"), ("/study", "Повторение", "refresh"),
-                  ("/stats", "Статистика", "chart")]),
+                  ("/stats", "Статистика", "chart"), ("/history", "Активность", "clock"),
+                  ("/tips", "Советы", "sparkle")]),
     ("Практика", [("/conversation", "Общение", "chat"), ("/shadowing", "Аудирование", "headphones"),
                   ("/builder", "Конструктор", "sparkle"), ("/random", "Случайное слово", "shuffle"),
-                  ("/flashcards", "Карточки+", "cards"), ("/favorites", "Избранное", "heart")]),
+                  ("/flashcards", "Карточки+", "cards"), ("/mistakes", "Ошибки", "info"),
+                  ("/favorites", "Избранное", "heart")]),
     ("Язык", [("/search", "Словарь", "search"), ("/words", "Слова N5", "book"),
-              ("/translate", "Перевод", "language"), ("/hiragana", "Хирагана", "book"), ("/katakana", "Катакана", "book"),
-              ("/kanji", "Кандзи", "pen"), ("/draw", "Письмо", "pen"), ("/ocr", "OCR", "ocr")]),
+              ("/translate", "Перевод", "language"), ("/pronunciation", "Произношение", "volume"),
+              ("/hiragana", "Хирагана", "book"), ("/katakana", "Катакана", "book"),
+              ("/kanji", "Кандзи", "pen"), ("/draw", "Письмо", "pen"),
+              ("/write", "Слова и фразы", "layers"), ("/ocr", "OCR", "ocr")]),
     ("Культура", [("/anime", "Аниме", "tv"), ("/manga", "Манга", "layers"),
                   ("/books", "Книги", "book"), ("/reader", "Читалка", "reader"), ("/facts", "Факты", "globe")]),
 ]
@@ -578,6 +996,29 @@ ACCENTS = [("#c0392b", "красный"), ("#3b5bdb", "индиго"), ("#5a7d4f
            ("#c76b8f", "сакура"), ("#b98a2f", "золото"), ("#7d4fc9", "фиолет")]
 DRAW_SAMPLES = list("あいうえおかきくけこアイウエオカキクケコ") + list("日月火水木金土山川人大小中上学")
 TESSERACT_SCRIPT = '<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>'
+SETTINGS_BOOT = '''<script>(function(){try{
+var s={};try{s=JSON.parse(localStorage.getItem('jishocli:settings')||'{}')||{};}catch(e){}
+var r=document.documentElement;
+var legacy=localStorage.getItem('jishocli-theme');
+var legacyAccent=localStorage.getItem('jishocli-accent');
+var sysDark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+var theme=s.theme||(legacy==='dark'?'night':(legacy==='light'?'paper':(sysDark?'night':'paper')));
+r.setAttribute('data-theme',theme);
+if(theme==='night'||theme==='contrast')r.classList.add('dark');else r.classList.remove('dark');
+var ui={system:'system-ui,-apple-system,"Segoe UI",sans-serif',serif:'Georgia,"Times New Roman",serif',
+mono:'ui-monospace,SFMono-Regular,Menlo,monospace',humanist:'"Trebuchet MS","Segoe UI",Verdana,sans-serif'};
+var jp={serif:'Georgia,"Noto Serif JP","Yu Mincho",serif',sans:'"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'};
+var acc=s.accent||legacyAccent;if(acc)r.style.setProperty('--accent',acc);
+if(s.accent2)r.style.setProperty('--accent-2',s.accent2);
+if(s.ink)r.style.setProperty('--ink',s.ink);
+if(s.paper)r.style.setProperty('--paper',s.paper);
+if(s.fontUI&&ui[s.fontUI])r.style.setProperty('--font-ui',ui[s.fontUI]);
+if(s.fontJP&&jp[s.fontJP])r.style.setProperty('--font-jp',jp[s.fontJP]);
+if(s.fontSize)r.style.setProperty('--font-size',s.fontSize+'px');
+if(s.fieldScale)r.style.setProperty('--field-scale',s.fieldScale);
+if(s.radius)r.style.setProperty('--radius',s.radius+'px');
+}catch(e){}})();</script>'''
+
 GENRES = ["Action", "Adventure", "Fantasy", "Drama", "Romance", "Comedy", "Sci-Fi",
           "Slice of Life", "Mystery", "Historical", "Supernatural"]
 
@@ -636,6 +1077,42 @@ def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool =
                    f'aria-expanded="false" onclick="toggleDrawerGroup(this)">{label}'
                    f'<span class="chev">{icon("right", 16)}</span></button>'
                    f'<div class="drawer-items">{links}</div></div>')
+    trail = ""
+    if path and path != "/":
+        section, label = "", ""
+        for group_name, items in NAV_GROUPS:
+            for href, text, _ico in items:
+                if href == path:
+                    section, label = group_name, text
+                    break
+            if label:
+                break
+        if not label:
+            for prefix, (sec, lab) in (("/lesson", ("Обучение", "Урок")),
+                                       ("/read", ("Культура", "Читалка")),
+                                       ("/reader", ("Культура", "Читалка")),
+                                       ("/title", ("Культура", "Произведение")),
+                                       ("/book", ("Культура", "Книга")),
+                                       ("/settings", ("Система", "Настройки"))):
+                if path.startswith(prefix):
+                    section, label = sec, lab
+                    break
+        label = label or title
+        trail = (f'<nav class="crumbs" aria-label="Хлебные крошки"><a href="/">Главная</a>'
+                 + (f'<span>{esc(section)}</span>' if section else "")
+                 + f'<b>{esc(label)}</b></nav>')
+    palette_items = [{"label": text, "group": group_name, "href": href}
+                     for group_name, items in NAV_GROUPS for href, text, _ico in items]
+    palette_items += [
+        {"label": "Случайное слово", "group": "Действие", "href": "/random"},
+        {"label": "Совет дня", "group": "Действие", "href": "/tips"},
+        {"label": "Новый смешанный тест", "group": "Действие", "href": "/quiz?type=mixed&count=10"},
+        {"label": "Экзамен JLPT", "group": "Действие", "href": "/exam"},
+        {"label": "Произношение и моры", "group": "Действие", "href": "/pronunciation"},
+        {"label": "Дневник ошибок", "group": "Действие", "href": "/mistakes"},
+        {"label": "Настройки", "group": "Система", "href": "/settings"},
+    ]
+    palette_json = json.dumps(palette_items, ensure_ascii=False)
     swatches = ("<button style=\"background:#c0392b\" title=\"По умолчанию\" onclick=\"setAccent('#c0392b')\">·</button>" +
                 "".join(f'<button style="background:{c}" title="{n}" aria-label="{n}" onclick="setAccent(\'{c}\')"></button>'
                         for c, n in ACCENTS))
@@ -643,18 +1120,20 @@ def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool =
 <div><h4>jishocli</h4><p>Японский словарь и учебник в терминале и браузере.</p>
 <p>Словарь Jisho · Janome · AniList · MangaDex · KanjiVG.</p></div>
 <div><h4>Обучение</h4><a href="/learn">Курсы с нуля</a><a href="/quiz">Тесты</a><a href="/draw">Письмо</a><a href="/cards?tab=generator">Генератор карточек</a><a href="/cards">Карточки</a></div>
-<div><h4>Инструменты</h4><a href="/ocr">OCR текста</a><a href="/translate">Перевод</a><a href="/reader">Читалка</a><a href="/stats">Статистика</a></div>
+<div><h4>Инструменты</h4><a href="/ocr">OCR текста</a><a href="/translate">Перевод</a><a href="/reader">Читалка</a><a href="/stats">Статистика</a><a href="/history">Активность</a><a href="/tips">Советы</a><a href="/settings">Настройки</a></div>
 <div><h4>Данные</h4><a href="/export.csv">Экспорт CSV</a><a href="/export.anki">Экспорт Anki</a>{link('https://www.jlpt.jp/e/', 'JLPT')}</div>
 </div><div class="footer-bottom">Карточки и прогресс хранятся локально · KanjiVG: CC BY-SA 3.0</div></div></footer>"""
     return (f'<!doctype html><html lang="ru"><head><meta charset="utf-8">'
             f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{esc(title)} · jishocli</title><style>{CSS}</style></head>'
+            f'<title>{esc(title)} · jishocli</title><style>{CSS}</style>{SETTINGS_BOOT}</head>'
             f'<body{" class=reader-init-theater" if focus else ""}>'
             f'<header class="site-header"><div class="wrap header-inner">'
             f'<button class="burger" onclick="toggleDrawer()" aria-label="Меню" aria-expanded="false">{icon("menu", 18)}</button>'
             f'<a class="brand" href="/"><span class="hanko">辞</span><h1>jishocli<small>日本語</small></h1></a>'
             f'<form class="head-search" action="/search"><input name="q" placeholder="Найти слово…"></form>'
             f'<nav class="nav">{groups}</nav><div class="controls">'
+            f'<a class="btn-icon" href="/settings" title="Настройки" aria-label="Настройки">{icon("gear", 15)}</a>'
+            f'<button class="btn-icon" onclick="openPalette()" title="Быстрый переход (Ctrl+K)" aria-label="Быстрый переход">{icon("search", 15)}</button>'
             f'<div class="palette-wrap"><button class="btn-icon" onclick="togglePalette()" title="Акцент">{icon("palette")}</button>'
             f'<div class="palette" id="palette">{swatches}</div></div>'
             f'<label class="theme-toggle"><input id="theme-dark" type="checkbox" onchange="theme(this.checked)">'
@@ -662,16 +1141,23 @@ def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool =
             f'<div class="overlay" id="drawer-overlay" onclick="toggleDrawer()"></div>'
             f'<aside class="drawer" id="drawer"><div class="drawer-head"><b>Навигация</b>'
             f'<button class="btn-icon" onclick="toggleDrawer()">{icon("close")}</button></div>{drawer}</aside>'
-            f'<main class="wrap"><audio id="tts-audio" preload="none"></audio>{body}</main>{footer}'
+            f'<div id="loadbar"></div>'
+            f'<main class="wrap"><audio id="tts-audio" preload="none"></audio>{trail}{body}</main>{footer}'
             f'<div id="toast"></div>'
+            f'<div id="palette-dialog" class="cmd"><div class="cmd-box">'
+            f'<input id="cmd-input" placeholder="Раздел, страница или действие…" autocomplete="off" '
+            f'aria-label="Быстрый переход"><div id="cmd-list" class="cmd-list"></div>'
+            f'<div class="cmd-foot"><span>↑↓ — выбор</span><span>Enter — открыть</span>'
+            f'<span>Esc — закрыть</span></div></div></div>'
             f'<div id="shortcuts"><h3>Горячие клавиши</h3>'
-            f'<p class="muted">← / → — страницы манги<br>F — театральный режим<br>B — закладка<br>'
+            f'<p class="muted">Ctrl/⌘ + K — быстрый переход<br>← / → — страницы манги<br>F — театральный режим<br>B — закладка<br>'
             f'O — OCR страницы<br>T — перевод<br>? — эта справка<br>Esc — закрыть</p>'
             f'<p style="text-align:center"><button class="btn ghost sm" onclick="toggleShortcuts()">Закрыть</button></p></div>'
             f'<div id="trans-panel"><div style="display:flex;justify-content:space-between">'
             f'<b>Перевод</b><button class="btn-icon" onclick="closeTrans()">{icon("close",14)}</button></div>'
             f'<div id="trans-body"></div></div>'
-            f'{TESSERACT_SCRIPT if ocr else ""}<script>{JS}</script></body></html>').encode()
+            f'{TESSERACT_SCRIPT if ocr else ""}'
+            f'<script>window.PALETTE_ITEMS={palette_json};</script><script>{JS}</script></body></html>').encode()
 
 
 def lead(title: str, subtitle: str = "", form: str = "") -> str:
@@ -767,13 +1253,21 @@ class Handler(BaseHTTPRequestHandler):
             complete(self.store, data.get("id", ["01"])[0])
             return self.redirect(f"/lesson/{data.get('id', ['01'])[0]}")
         if path == "/card":
-            self.store.add({"word": data.get("word", [""])[0], "reading": data.get("reading", [""])[0],
-                            "meaning": data.get("meaning", [""])[0], "source": "web"})
+            Handler.store.reload()
+            added = Handler.store.add({"word": data.get("word", [""])[0],
+                                       "reading": data.get("reading", [""])[0],
+                                       "meaning": data.get("meaning", [""])[0], "source": "web"})
+            flag = "saved=1" if added else "exists=1"
             tab = data.get("tab", [""])[0]
             if tab and tab in {"manual", "generator", "check", "data"}:
-                return self.redirect(f"/cards?tab={tab}&saved=1")
-            target = urlparse(self.headers.get("Referer", "")).path
-            return self.redirect(target if target.startswith("/") else "/cards")
+                return self.redirect(f"/cards?tab={tab}&{flag}")
+            target = (data.get("next", [""])[0].strip()
+                      or urlparse(self.headers.get("Referer", "")).path)
+            if not target.startswith("/"):
+                target = "/cards"
+            anchor = "#daily" if data.get("source", [""])[0] == "daily" else ""
+            sep = "&" if "?" in target else "?"
+            return self.redirect(f"{target}{sep}{flag}{anchor}")
         if path == "/review":
             word = data.get("word", [""])[0]
             card = next((c for c in self.store.cards if c.get("word") == word), None)
@@ -825,6 +1319,14 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/goal":
             self.store.set_goal(int(data.get("goal", ["10"])[0] or 10))
             return self.redirect("/stats")
+        if path == "/mistakes/clear":
+            self.store.clear_mistakes()
+            return self.redirect("/mistakes")
+        if path == "/lesson-note":
+            lesson_id = data.get("id", [""])[0]
+            if lesson_id:
+                self.store.set_lesson_note(lesson_id, data.get("note", [""])[0])
+            return self.redirect(f"/lesson/{lesson_id}" if lesson_id else "/learn")
         return self.send(page("404", lead("Не найдено")), 404)
 
     def do_GET(self):
@@ -832,7 +1334,7 @@ class Handler(BaseHTTPRequestHandler):
         path, q = parsed.path, parse_qs(parsed.query)
         LOGGER.info("GET %s", self.path)
         routes = {
-            "/": lambda: self.home(),
+            "/": lambda: self.home(q),
             "/learn": lambda: self.courses(q),
             "/search": lambda: self.search(q),
             "/translate": lambda: self.translate_page(q.get("q", [""])[0], q.get("to", [""])[0]),
@@ -841,6 +1343,7 @@ class Handler(BaseHTTPRequestHandler):
             "/katakana": lambda: self.kana_page("kata"),
             "/kanji": lambda: self.kanji(q.get("q", [""])[0]),
             "/draw": lambda: self.draw(q.get("q", [""])[0]),
+            "/write": lambda: self.write_page(q),
             "/exam": lambda: self.exam_page(),
             "/quiz": lambda: self.quiz_page(q),
             "/ocr": lambda: self.ocr_page(),
@@ -855,12 +1358,17 @@ class Handler(BaseHTTPRequestHandler):
                                               media_id=q.get("id", [""])[0], text=q.get("text", [""])[0]),
             "/words": lambda: self.words(q),
             "/cards": lambda: self.cards(q),
-            "/study": lambda: self.study(),
+            "/study": lambda: self.study(q.get("tag", [""])[0]),
             "/random": lambda: self.random_word_page(q),
             "/builder": lambda: self.builder_page(q),
             "/shadowing": lambda: self.shadowing_page(),
             "/conversation": lambda: self.conversation_page(q),
-            "/flashcards": lambda: self.flashcards_page(),
+            "/flashcards": lambda: self.flashcards_page(q.get("tag", [""])[0]),
+            "/mistakes": lambda: self.mistakes_page(),
+            "/pronunciation": lambda: self.pronunciation_page(q),
+            "/tips": lambda: self.tips_page(),
+            "/settings": lambda: self.settings_page(),
+            "/history": lambda: self.history_page(),
             "/favorites": lambda: self.favorites_page(),
             "/stats": lambda: self.stats(),
             "/facts": lambda: self.facts(q.get("q", [""])[0]),
@@ -878,6 +1386,9 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/export.anki":
                 return self.send(self.store.export_anki().encode(), content_type="text/plain; charset=utf-8",
                                  extra={"Content-Disposition": 'attachment; filename="jishocli-cards.txt"'})
+            if path == "/export.md":
+                return self.send(self.store.export_markdown().encode(), content_type="text/markdown; charset=utf-8",
+                                 extra={"Content-Disposition": 'attachment; filename="jishocli-cards.md"'})
             if path == "/export.json":
                 return self.send(self.store.export_json().encode(), content_type="application/json; charset=utf-8",
                                  extra={"Content-Disposition": 'attachment; filename="jishocli-cards.json"'})
@@ -890,10 +1401,18 @@ class Handler(BaseHTTPRequestHandler):
 
     # --- main pages -----------------------------------------------------------
 
-    def home(self):
+    def home(self, q=None):
+        q = q or {}
         p = course_progress(self.store, "START")
         jp, reading, ru = daily_word()
-        body = f"""<section class="hero"><span class="kanji-bg">学</span>
+        notice = ""
+        if q.get("saved", [""])[0]:
+            notice = ('<p class="notice ok">Слово дня добавлено в карточки. '
+                      '<a href="/cards">Открыть карточки</a></p>')
+        elif q.get("exists", [""])[0]:
+            notice = ('<p class="notice warn">Это слово уже есть в карточках — повторять его '
+                      'можно на странице повторения.</p>')
+        body = notice + f"""<section class="hero"><span class="hero-glow"></span><span class="kanji-bg">学</span>
 <h1>Японский,<br>понятно.</h1><p>Словарь, курсы с нуля, OCR, читалка манги и карточки в одном месте.</p>
 <div class="actions"><a class="btn" href="/learn">{icon('book')} Начать обучение</a>
 <a class="btn ghost" href="/ocr">{icon('ocr')} Распознать текст</a>
@@ -901,18 +1420,27 @@ class Handler(BaseHTTPRequestHandler):
         body += f"""<div class="panel daily"><span class="tag">слово дня</span><div class="jp">{jp}{speak_btn(jp)}</div>
 <div class="roma">{esc(reading_romaji(reading))} {trans_buttons(jp)}</div>
 <p class="muted">{esc(reading)} · {esc(ru)}</p>
-<form method="post" action="/card"><input type="hidden" name="word" value="{esc(jp)}">
+<form method="post" action="/card"><input type="hidden" name="source" value="daily">
+<input type="hidden" name="next" value="/"><input type="hidden" name="word" value="{esc(jp)}">
 <input type="hidden" name="reading" value="{esc(reading)}"><input type="hidden" name="meaning" value="{esc(ru)}">
-<button class="btn ghost sm">{icon('plus')} В карточки</button></form></div>"""
+<button class="btn sm">{icon('plus')} В карточки</button></form>
+<p class="muted small">Карточка появится в разделе «Карточки» и попадёт в сегодняшнее повторение.</p></div>"""
         body += '<div class="bookmarks"><h2 class="section">Избранное</h2><div id="favs-list"></div></div>'
+        body += ('<div class="bookmarks" id="home-progress-wrap" style="display:none">'
+                 '<h2 class="section">Продолжить чтение</h2><div id="home-progress"></div></div>')
         body += '<h2 class="section">Что хотите сделать?</h2><div class="grid">'
         tiles = [("/learn", "book", "Курсы с нуля", f"{p['done']}/{p['total']} уроков START пройдено"),
                  ("/hiragana", "language", "Хирагана", "Все знаки с озвучкой"),
                  ("/katakana", "language", "Катакана", "Азбука заимствований"),
                  ("/ocr", "ocr", "OCR текста", "Распознать фото или страницу"),
                  ("/draw", "pen", "Письмо", "Кандзи и азбуки, оценка схожести"),
+                 ("/write", "layers", "Слова и фразы", "Пишите слова по знакам с общей оценкой"),
                  ("/reader", "reader", "Читалка манги", "Закладки, оригинал и переводы"),
                  ("/quiz?type=audio", "volume", "Аудио-тесты", "Слушайте и выбирайте"),
+                 ("/mistakes", "info", "Дневник ошибок",
+                  f"{len(self.store.data.get('mistakes', []))} записей — разберите слабые места"),
+                 ("/lesson/LISTEN-01", "headphones", "Аудирование",
+                  "Курс на слух: мора, っ, ん, сокращения"),
                  ("/study", "cards", "Повторение", f"{len(self.store.cards)} карточек, серия {self.store.streak()} дн.")]
         for href, ico, title, sub in tiles:
             body += (f'<a class="card" href="{href}"><div class="ico">{icon(ico, 24)}</div>'
@@ -1017,6 +1545,10 @@ class Handler(BaseHTTPRequestHandler):
 <a href="/quiz?type=grammar" class="btn ghost sm">{icon('quiz')} Случайный тест</a></p></div>
 <div class="view" id="view-words"><h3>Слова урока</h3>{word_rows or '<p class="muted">Слов не найдено.</p>'}</div>
 <h3>Источники</h3><div>{links}</div>
+<h3>Мои заметки</h3>
+<form method="post" action="/lesson-note"><input type="hidden" name="id" value="{item['id']}">
+<textarea name="note" rows="3" style="width:100%" placeholder="Что запомнить из этого урока">{esc(self.store.lesson_note(item['id']))}</textarea>
+<p><button class="btn ghost sm">{icon('pen')} Сохранить заметку</button></p></form>
 <form method="post" action="/complete"><input type="hidden" name="id" value="{item['id']}">
 <p><button class="btn sm">{icon('check')} Отметить пройденным</button></p></form></article>"""
         self.send(page(item["title"], body, "/learn"))
@@ -1052,27 +1584,55 @@ class Handler(BaseHTTPRequestHandler):
         self.send(page("Поиск", body, "/search"))
 
     def translate_page(self, text, target):
-        extra = ('<select name="to"><option value="">авто</option><option value="ru">русский</option>'
-                 '<option value="ja">японский</option><option value="en">английский</option></select>')
-        body = lead("Перевод", "MyMemory + разбор Janome.",
-                    search_form("/translate", text, "ありがとう / Спасибо", extra))
+        options = "".join(
+            f'<option value="{value}"{" selected" if value == target else ""}>{label}</option>'
+            for value, label in (("", "авто"), ("ru", "русский"), ("ja", "японский"), ("en", "английский")))
+        form = (f'<form class="search trans-form" action="/translate">'
+                f'<textarea name="q" rows="3" placeholder="ありがとう / Спасибо / Thank you">{esc(text)}</textarea>'
+                f'<div class="trans-row"><select name="to" id="trans-to">{options}</select>'
+                f'<button class="btn sm">{icon("language")} Перевести</button>'
+                f'<button type="button" class="btn ghost sm" onclick="clearTranslate()">Очистить</button></div></form>')
+        body = lead("Перевод", "Длинный текст делится на предложения и переводится по частям. "
+                               "Разбор Janome показывает слова, чтения и ромадзи.", form)
         if text:
             source = detect_language(text)
             dest = target or ("ru" if source == "ja" else "ja")
             result = translate(text, source, dest)
-            body += f'<div class="result"><span class="tag">{source} → {dest}</span><h3>{esc(result)}'
-            if dest == "ja":
-                body += speak_btn(result, big=True)
-            body += f' {trans_buttons(result)}</h3>'
+            dest_label = {"ru": "русский", "ja": "японский", "en": "английский"}.get(dest, dest)
+            payload = html.escape(json.dumps({"text": text, "result": result, "source": source,
+                                               "target": dest}, ensure_ascii=False), quote=True)
+            body += (f'<span data-translation="{payload}"></span>'
+                     f'<div class="result trans-card"><span class="tag">{source} → {esc(dest_label)}'
+                     f'{" · по частям" if len(text.encode("utf-8")) > 500 else ""}</span>'
+                     f'<div class="jp" style="font-size:20px;color:var(--muted)">{esc(text)}</div>'
+                     f'<h2 class="trans-result">{esc(result)}{speak_btn(result, big=True)}'
+                     f'<button class="trans-btn" onclick="speakSlow(this.dataset.t)" '
+                     f'data-t="{esc(result)}">медленно</button></h2>')
             if dest == "ja":
                 body += f'<div class="roma">{esc(phrase_romaji(result))}</div>'
+            body += (f'<div class="actions" style="justify-content:flex-start">'
+                     f'<button class="btn ghost sm" onclick="copyText(this.dataset.t)" '
+                     f'data-t="{esc(result)}">{icon("copy")} Копировать</button>'
+                     f'<button class="btn ghost sm" onclick="copyText(this.dataset.t)" '
+                     f'data-t="{esc(text)}">Копировать оригинал</button>'
+                     f'{trans_buttons(result)}</div>')
+            card_word = text if source == "ja" else result
+            card_meaning = result if source == "ja" else text
+            body += (f'<form method="post" action="/card" class="actions" style="justify-content:flex-start">'
+                     f'<input type="hidden" name="word" value="{esc(card_word)}">'
+                     f'<input type="hidden" name="meaning" value="{esc(card_meaning)}">'
+                     f'<button class="btn ghost sm">{icon("plus")} Фразу в карточки</button></form>')
             if source == "ja":
                 from .language import analyze
-                body += "<h3>Разбор</h3>" + "".join(
-                    f'<p>{esc(r["word"])} · {esc(r["reading"])} · <span class="roma">{esc(r["romaji"])}</span>'
-                    f' · {esc(r["pos"])}{speak_btn(r["word"])}{trans_buttons(r["word"])}</p>'
-                    for r in analyze(text))
+                rows = analyze(text)
+                body += ('<h3>Разбор</h3><div class="word-grid">' + "".join(
+                    f'<div class="word-chip"><b>{esc(r["word"])}</b>'
+                    f'<span class="roma">{esc(r["romaji"])}</span>'
+                    f'<span class="muted">{esc(r["reading"])} · {esc(r["pos"])}</span>'
+                    f'{speak_btn(r["word"])}</div>'
+                    for r in rows[:24]) + '</div>')
             body += '</div>'
+        body += '<h2 class="section">История</h2><div id="trans-history" class="history-list"></div>'
         self.send(page("Перевод", body, "/translate"))
 
     def kana_index(self):
@@ -1121,6 +1681,42 @@ class Handler(BaseHTTPRequestHandler):
 <p class="muted">SVG сохранён: {esc(path)}</p></div>"""
         self.send(page("Кандзи", body, "/kanji"))
 
+    def write_page(self, q):
+        samples = ["日本", "学校", "学生", "日本語", "こんにちは", "ありがとう", "東京", "私は学生です"]
+        text = " ".join((q.get("q", [""])[0] or "日本語").split())[:24]
+        chars = [c for c in text if not c.isspace()]
+        limited = len(chars) > 10
+        chars = chars[:10]
+        blocks = ""
+        for char in chars:
+            try:
+                svg = kanji_strokes(char)
+            except (ApiError, OSError):
+                svg = ""
+            guide = (f'<div class="draw-guide">{svg}</div>' if svg
+                     else '<div class="draw-guide"><p class="muted small">нет образца</p></div>')
+            blocks += (f'<div class="draw-block" data-char="{esc(char)}">'
+                       f'<div class="draw-wrap">{guide}<canvas class="user-canvas"></canvas></div>'
+                       f'<div class="write-char-label">{esc(char)}</div>'
+                       f'<p class="write-char-result muted">—</p></div>')
+        chips = "".join(
+            f'<a class="{"active" if sample == text else ""}" href="/write?q={quote(sample)}">'
+            f'{esc(sample)}</a>' for sample in samples)
+        body = lead("Слова и фразы",
+                    "Пишите слово по знакам: у каждого свой образец и оценка, в конце — общий результат.",
+                    search_form("/write", text, "日本 / こんにちは"))
+        body += f'<div class="chips">{chips}</div>'
+        if limited:
+            body += '<p class="muted small" style="text-align:center">Показаны первые 10 знаков.</p>'
+        body += (f'<div class="write-grid" id="write-grid" data-text="{esc(text)}">{blocks}</div>'
+                 '<div class="actions" style="margin-top:16px">'
+                 '<button class="btn sm" onclick="checkWriting()">Проверить всё</button>'
+                 '<button class="btn ghost sm" onclick="clearWriting()">Очистить</button>'
+                 f'<a class="btn ghost sm" href="/draw?q={quote(chars[0] if chars else "学")}">Один знак</a></div>'
+                 '<div class="write-total" id="write-total">'
+                 '<p class="muted">Нарисуйте знаки и нажмите «Проверить всё».</p></div>')
+        self.send(page("Слова и фразы", body, "/write"))
+
     def draw(self, character):
         chips = ""
         for group, chars in (("хирагана", DRAW_SAMPLES[:10]), ("катакана", DRAW_SAMPLES[10:20]), ("кандзи", DRAW_SAMPLES[20:])):
@@ -1144,7 +1740,7 @@ class Handler(BaseHTTPRequestHandler):
 <button class="btn ghost sm" onclick="toggleCompare()">Сравнить</button>
 <button class="btn ghost sm" onclick="toggleDiff()">Разница</button>
 <button class="btn ghost sm" id="draw-clear">Очистить</button>
-<button class="btn ghost sm" id="draw-toggle">Образец</button>{link_info}</div>
+<button class="btn ghost sm" id="draw-toggle">Образец</button>{link_info}<a class="btn ghost sm" href="/write?q={quote(character)}">Слово или фраза</a></div>
 <p class="muted" id="stroke-status" style="text-align:center"></p>
 <div class="draw-score" id="draw-result"></div>
 <p class="muted" style="text-align:center">Черт: {strokes.count('<path')} · было нарисовано: {len([c for c in character if c])} символ · KanjiVG</p>"""
@@ -1199,6 +1795,8 @@ class Handler(BaseHTTPRequestHandler):
         body += '<p><a class="btn ghost" href="/learn">Перейти к урокам</a> <a class="btn ghost" href="/cards">Карточки</a></p></div>'
         body += '<h2 class="section">Разбор ответов</h2>'
         for item in result["details"]:
+            if not item["ok"]:
+                self.store.add_mistake(item["prompt"], item["answer"], item["chosen"], "exam")
             speak = speak_btn(item["speak"]) if item["speak"] else ""
             body += (f'<div class="result"><span class="tag">{item["number"]} · {item["level"]} · '
                      f'{"верно" if item["ok"] else "ошибка"}</span><p>{esc(item["prompt"])} {speak}</p>'
@@ -1462,19 +2060,282 @@ class Handler(BaseHTTPRequestHandler):
         body += f'<p style="text-align:center"><a class="btn" href="/conversation?scenario={scenario["id"]}">Ещё раз</a></p>'
         self.send(page("Результат диалога", body, "/conversation"))
 
-    def flashcards_page(self):
+    def flashcards_page(self, tag=""):
         due = self.store.due()
+        if tag:
+            due = [c for c in due if tag in c.get("tags", [])]
+        summary = self.store.stats()
+        pct = min(100, 100 * summary["today"] // max(summary["goal"], 1))
+        head = (f'<div class="panel" style="max-width:760px;margin:0 auto 16px">'
+                f'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">'
+                f'<b>Сегодня: {summary["today"]} из {summary["goal"]}</b>'
+                f'<span class="muted">к повторению: {len(due)} · серия: {summary["streak"]} дн.</span></div>'
+                f'<div class="progress" style="margin:10px 0 0"><i style="width:{pct}%"></i></div></div>')
         rows = ""
-        for c in due:
-            rows += (f'<div class="result"><div class="jp" style="font-size:26px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
-                     f'<details><summary class="muted" style="cursor:pointer">Ответ</summary>'
-                     f'<div class="roma">{esc(c.get("romaji") or reading_romaji(c.get("reading", "")))}</div>'
-                     f'<p>{esc(c.get("meaning", ""))}</p></details>'
-                     f'<form method="post" action="/review"><input type="hidden" name="word" value="{esc(c["word"])}">'
-                     f'<button class="btn sm" name="quality" value="5">Знаю</button> '
-                     f'<button class="btn ghost sm" name="quality" value="2">Повторить</button></form></div>')
-        body = lead("Карточки+", f"Быстрый тренажёр: {len(due)} карточек на сегодня.")
-        self.send(page("Карточки+", body + (rows or '<p class="muted">На сегодня всё.</p>'), "/flashcards"))
+        for i, c in enumerate(due, 1):
+            romaji = c.get("romaji") or reading_romaji(c.get("reading", ""))
+            extra = (f'<a class="trans-btn" href="/kanji?q={esc(c["word"][:1])}">кандзи</a>'
+                     f'<a class="trans-btn" href="/draw?q={esc(c["word"][:1])}">писать</a>')
+            rows += (f'<div class="result flash-card"><span class="tag">карточка {i} из {len(due)}</span>'
+                     f'<div class="jp" style="font-size:28px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
+                     f'<div class="menu-row">{trans_buttons(c["word"])}{extra}</div>'
+                     f'<details class="flash-answer"><summary class="btn ghost sm" style="display:inline-flex">'
+                     f'Показать ответ</summary>'
+                     f'<div class="roma">{esc(romaji)}</div>'
+                     f'<p>{esc(c.get("reading", ""))} · {esc(c.get("meaning", ""))}</p></details>'
+                     f'<form method="post" action="/review" class="actions" style="justify-content:flex-start">'
+                     f'<input type="hidden" name="word" value="{esc(c["word"])}">'
+                     f'<button class="btn sm" name="quality" value="5">Легко</button>'
+                     f'<button class="btn ghost sm" name="quality" value="4">Помню</button>'
+                     f'<button class="btn ghost sm" name="quality" value="2">Ещё раз</button></form></div>')
+        if not due:
+            rows = ('<p class="muted" style="text-align:center">На сегодня всё. '
+                    '<a href="/cards?tab=generator">Добавьте слова</a> или '
+                    '<a href="/mistakes">разберите ошибки</a>.</p>')
+        tags = self.store.tags()
+        chips = "".join(
+            f'<a class="{"active" if name == tag else ""}" '
+            f'href="/flashcards{("?tag=" + quote(name)) if name else ""}">{esc(name)} ×{count}</a>'
+            for name, count in tags.items()) if tags else ""
+        body = lead("Карточки+", "Быстрый тренажёр: показывайте ответ и оценивайте себя честно.")
+        if chips:
+            body += f'<div class="chips"><a class="{"active" if not tag else ""}" href="/flashcards">все</a>{chips}</div>'
+        self.send(page("Карточки+", body + head + rows, "/flashcards"))
+
+    def mistakes_page(self):
+        items = self.store.mistakes(60)
+        stats = self.store.mistake_stats()
+        body = lead("Дневник ошибок", "Всё, что не получилось в тестах и на повторении — в одном месте.")
+        if not items:
+            body += ('<p class="muted" style="text-align:center">Ошибок пока нет. '
+                     'Пройдите <a href="/quiz">тест</a> или сессию повторения.</p>')
+            return self.send(page("Ошибки", body, "/mistakes"))
+        body += ('<div class="actions" style="margin-bottom:16px">'
+                 f'<span class="tag">записей: {len(self.store.data.get("mistakes", []))}</span>'
+                 f'<span class="tag">' + ", ".join(f"{k}: {v}" for k, v in stats.items()) + '</span>'
+                 '<form method="post" action="/mistakes/clear" style="display:inline">'
+                 f'<button class="btn ghost sm">{icon("trash")} Очистить</button></form></div>')
+        for item in items:
+            body += (f'<div class="result"><span class="tag">{esc(item.get("source", "quiz"))} · '
+                     f'{esc(item.get("date", ""))}</span><p style="font-size:17px">{esc(item.get("prompt", ""))}</p>'
+                     f'<p>Верно: <b>{esc(item.get("answer", ""))}</b>{speak_btn(item.get("answer", ""))} · '
+                     f'ваш ответ: {esc(item.get("chosen") or "—")}</p>'
+                     f'<form method="post" action="/card"><input type="hidden" name="word" '
+                     f'value="{esc(item.get("answer", ""))}"><input type="hidden" name="meaning" '
+                     f'value="{esc(item.get("prompt", ""))}"><button class="btn ghost sm">'
+                     f'{icon("plus")} В карточки</button></form></div>')
+        self.send(page("Ошибки", body, "/mistakes"))
+
+    def pronunciation_page(self, q):
+        text = q.get("q", [""])[0]
+        form = search_form("/pronunciation", text, "がっこう / おばあさん")
+        body = lead("Произношение", "Мора, долгота, っ, ん и тон — с примерами и озвучкой.", form)
+        if text:
+            info = pronunciation.analyze(text)
+            chips = "".join(
+                f'<button class="mora {item["kind"]}" onclick="speak(this.dataset.t)" '
+                f'data-t="{esc(item["mora"])}" title="{item["kind"]}">'
+                f'<b>{esc(item["mora"])}</b><span>{esc(item["romaji"])}</span></button>'
+                for item in info["items"] if item["mora"].strip())
+            warnings = "".join(f'<li>{esc(w)}</li>' for w in info["warnings"])
+            body += (f'<div class="panel" style="max-width:760px;margin:0 auto 24px;text-align:center">'
+                     f'<span class="tag">мор: {info["count"]}</span>'
+                     f'<div class="mora-row">{chips}</div>'
+                     f'<div class="actions" style="justify-content:center">'
+                     f'<button class="btn sm" onclick="speak(this.dataset.t)" data-t="{esc(text)}">'
+                     f'{icon("volume")} Обычно</button>'
+                     f'<button class="btn ghost sm" onclick="speakSlow(this.dataset.t)" data-t="{esc(text)}">'
+                     f'Медленно</button></div>'
+                     + (f'<ul class="mora-hints">{warnings}</ul>' if warnings else "")
+                     + '</div>')
+        pairs = "".join(
+            f'<div class="result pair"><div class="pair-row">'
+            f'<div><div class="jp pair-word">{esc(p["a"])}{speak_btn(p["a"])}'
+            f'<button class="trans-btn" onclick="speakSlow(this.dataset.t)" data-t="{esc(p["a"])}">медленно</button></div>'
+            f'<div class="roma">{esc(p["ra"])}</div><p>{esc(p["ma"])}</p></div>'
+            f'<div><div class="jp pair-word">{esc(p["b"])}{speak_btn(p["b"])}'
+            f'<button class="trans-btn" onclick="speakSlow(this.dataset.t)" data-t="{esc(p["b"])}">медленно</button></div>'
+            f'<div class="roma">{esc(p["rb"])}</div><p>{esc(p["mb"])}</p></div>'
+            f'</div><p class="muted">{esc(p["why"])}</p></div>'
+            for p in pronunciation.MINIMAL_PAIRS)
+        body += ('<h2 class="section">Минимальные пары</h2>'
+                 '<p class="muted" style="text-align:center;max-width:70ch;margin:0 auto 10px">'
+                 'Слушайте обычный и медленный вариант: разница в одной море меняет слово.</p>' + pairs)
+        pitch = ""
+        for word in pronunciation.PITCH_WORDS:
+            bars = "".join(
+                f'<span class="pitch-bar {("high" if level == "H" else "low")}">'
+                f'<i></i><b>{esc(mora)}</b></span>'
+                for mora, level in zip(pronunciation.morae(word["reading"]), word["pattern"]))
+            pitch += (f'<div class="pitch-card"><div class="jp">{esc(word["word"])} '
+                      f'<span class="muted">{esc(word["reading"])}</span>{speak_btn(word["reading"])}</div>'
+                      f'<div class="pitch-row">{bars}</div>'
+                      f'<p class="muted">{esc(word["meaning"])} · {word["pattern"]}</p></div>')
+        body += ('<h2 class="section">Высота тона</h2>'
+                 '<p class="muted" style="text-align:center;max-width:70ch;margin:0 auto 10px">'
+                 'H — высокий тон, L — низкий. «Ударение» в японском — это мелодия слова, а не сила.</p>'
+                 f'<div class="pitch-grid">{pitch}</div>')
+        body += ('<h2 class="section">Коротко</h2><div class="grid">'
+                 + "".join(f'<div class="card"><div class="ico">{icon("volume", 22)}</div>'
+                           f'<p>{esc(tip)}</p></div>' for tip in pronunciation.TIPS)
+                 + '</div>')
+        body += ('<div class="actions" style="margin-top:22px">'
+                 '<a class="btn" href="/quiz?type=audio">Аудио-тест</a>'
+                 '<a class="btn ghost" href="/shadowing">Шадоуинг</a>'
+                 '<a class="btn ghost" href="/kana">Таблицы кан</a></div>')
+        self.send(page("Произношение", body, "/pronunciation"))
+
+    def settings_page(self):
+        themes = (("paper", "Бумага", "#f6f3ec", "#c0392b"),
+                  ("sepia", "Сепия", "#f2e7cf", "#9c3b22"),
+                  ("forest", "Лес", "#eef4e8", "#3f6b3a"),
+                  ("ocean", "Океан", "#eaf1f7", "#2b6cb0"),
+                  ("lavender", "Лаванда", "#f2eefc", "#6b4bb0"),
+                  ("sakura", "Сакура", "#fdf1f3", "#c2557a"),
+                  ("night", "Ночь", "#141414", "#e05a4f"),
+                  ("midnight", "Полночь", "#0f172a", "#60a5fa"),
+                  ("coffee", "Кофе", "#1b1410", "#c98a4b"),
+                  ("contrast", "Контраст", "#0b0b0b", "#ffcc00"))
+        theme_cards = "".join(
+            f'<button type="button" class="theme-card" data-theme-choice="{key}" '
+            f'onclick="pickTheme(\'{key}\')"><span class="theme-swatch" style="background:{bg}">'
+            f'<i style="background:{acc}"></i></span><b>{label}</b></button>'
+            for key, label, bg, acc in themes)
+        main_colors = (("#c0392b", "красный"), ("#e05a4f", "коралл"), ("#d97706", "янтарь"),
+                       ("#b98a2f", "золото"), ("#5a7d4f", "матча"), ("#0f8b8d", "бирюза"),
+                       ("#2b6cb0", "синий"), ("#3b5bdb", "индиго"), ("#7d4fc9", "фиолет"),
+                       ("#c2557a", "сакура"), ("#d94f8a", "фуксия"), ("#475569", "графит"))
+        second_colors = (("#b98a2f", "золото"), ("#0f8b8d", "бирюза"), ("#c2557a", "сакура"),
+                         ("#7d4fc9", "фиолет"), ("#e05a4f", "коралл"), ("#2b6cb0", "синий"),
+                         ("#5a7d4f", "матча"), ("#d97706", "янтарь"), ("#475569", "графит"),
+                         ("#a855f7", "аметист"), ("#0891b2", "океан"), ("#be123c", "вино"))
+
+        def swatches(kind, colors):
+            return "".join(
+                f'<button type="button" class="swatch" data-color="{color}" '
+                f'style="background:{color}" title="{name}" aria-label="{name}" '
+                f'onclick="pickAccent(\'{kind}\',\'{color}\',this)"></button>'
+                for color, name in colors)
+
+        ui_fonts = (("system", "Системный", 'system-ui,-apple-system,"Segoe UI",sans-serif'),
+                    ("serif", "С засечками", 'Georgia,"Times New Roman",serif'),
+                    ("mono", "Моноширинный", 'ui-monospace,SFMono-Regular,Menlo,monospace'),
+                    ("humanist", "Гуманистический", '"Trebuchet MS","Segoe UI",Verdana,sans-serif'),
+                    ("classic", "Классический", "Verdana,Geneva,sans-serif"))
+        jp_fonts = (("serif", "Минчо", 'Georgia,"Noto Serif JP","Yu Mincho",serif'),
+                    ("sans", "Готика", '"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'),
+                    ("rounded", "Мару", '"Hiragino Maru Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif'))
+        ui_cards = "".join(
+            f'<button type="button" class="font-card" data-font-kind="fontUI" data-font-value="{value}" '
+            f'onclick="pickFont(\'fontUI\',\'{value}\',this)">'
+            f'<span class="font-sample" style=\'font-family:{stack}\'>日本語 Aa 123</span>'
+            f'<b>{label}</b></button>' for value, label, stack in ui_fonts)
+        jp_cards = "".join(
+            f'<button type="button" class="font-card" data-font-kind="fontJP" data-font-value="{value}" '
+            f'onclick="pickFont(\'fontJP\',\'{value}\',this)">'
+            f'<span class="font-sample" style=\'font-family:{stack}\'>日本語 あア漢</span>'
+            f'<b>{label}</b></button>' for value, label, stack in jp_fonts)
+        color_rows = "".join(
+            f'<div class="setting-row"><label for="set-{key}">{label}</label>'
+            f'<input type="color" id="set-{key}" data-setting="{key}" value="{default}"></div>'
+            for key, label, default in (("ink", "Цвет текста", "#22201d"),
+                                        ("paper", "Цвет фона", "#f6f3ec")))
+        body = lead("Настройки", "Тема, акценты, шрифты и размеры применяются сразу и сохраняются в браузере.",
+                    '<a class="btn ghost sm" href="/">На главную</a>')
+        body += f"""<div class="settings-grid" id="settings-page">
+<div class="panel">
+<h3 style="margin-top:0">Тема</h3>
+<div class="theme-cards">{theme_cards}</div>
+<h3>Главный акцент</h3>
+<div class="accent-row"><div class="swatches">{swatches('accent', main_colors)}</div>
+<input type="color" id="set-accent" data-setting="accent" value="#c0392b"></div>
+<h3>Второй акцент</h3>
+<div class="accent-row"><div class="swatches">{swatches('accent2', second_colors)}</div>
+<input type="color" id="set-accent2" data-setting="accent2" value="#b98a2f"></div>
+<h3>Текст и фон</h3>
+{color_rows}
+<p class="muted small">Выбор темы сбрасывает ручные цвета.</p>
+<h3>Шрифт интерфейса</h3>
+<div class="font-cards">{ui_cards}</div>
+<h3>Шрифт японского текста</h3>
+<div class="font-cards">{jp_cards}</div>
+<h3>Размеры</h3>
+<div class="setting-row"><label for="set-fontSize">Размер шрифта</label>
+<input type="range" id="set-fontSize" data-setting="fontSize" min="13" max="20" step="1" value="15">
+<output id="out-fontSize">15</output></div>
+<div class="setting-row"><label for="set-fieldScale">Размер полей</label>
+<input type="range" id="set-fieldScale" data-setting="fieldScale" min="0.8" max="1.5" step="0.05" value="1">
+<output id="out-fieldScale">1</output></div>
+<div class="setting-row"><label for="set-radius">Скругление</label>
+<input type="range" id="set-radius" data-setting="radius" min="6" max="24" step="1" value="16">
+<output id="out-radius">16</output></div>
+<div class="setting-row"><label for="set-maxw">Ширина сайта</label>
+<input type="range" id="set-maxw" data-setting="maxw" min="960" max="1440" step="20" value="1160">
+<output id="out-maxw">1160</output></div>
+<div class="setting-row"><label for="set-density">Плотность</label>
+<select id="set-density" data-setting="density">
+<option value="0.85">Компактно</option>
+<option value="1" selected>Обычно</option>
+<option value="1.15">Просторно</option></select></div>
+<div class="setting-row"><label for="set-motion">Анимации и параллакс</label>
+<input type="checkbox" id="set-motion" data-setting="motion" checked></div>
+<div class="setting-row"><label for="set-smooth">Плавный скролл</label>
+<input type="checkbox" id="set-smooth" data-setting="smooth" checked></div>
+<div class="actions" style="justify-content:flex-start;margin-top:16px">
+<button class="btn ghost sm" onclick="resetSettings()">Сбросить всё</button>
+<a class="btn ghost sm" href="/cards">К карточкам</a>
+</div>
+</div>
+<div>
+<div class="panel settings-preview"><span class="tag">предпросмотр</span>
+<div class="jp" style="font-size:30px;margin-top:6px">日本語 <span class="muted">にほんご</span></div>
+<div class="roma">nihongo · японский язык</div>
+<p>Так выглядит основной текст: <a href="#">ссылка</a>, <b>выделение</b> и
+<span class="muted">приглушённый текст</span>.</p>
+<p><input placeholder="Поле ввода" style="width:100%"><button class="btn sm" type="button"
+style="margin-top:8px">Кнопка</button></p>
+<div class="chips" style="justify-content:flex-start"><a class="active" href="#">чип</a><a href="#">чип</a></div>
+<p class="muted small">Настройки хранятся только в этом браузере.</p>
+</div>
+</div>
+</div>"""
+        self.send(page("Настройки", body, "/settings"))
+
+    def tips_page(self):
+        from datetime import date
+        tip_of_day = TIPS[date.today().toordinal() % len(TIPS)]
+        body = lead("Советы", "Короткие правила, которые экономят месяцы.")
+        body += (f'<div class="panel" style="max-width:720px;margin:0 auto 24px;border-left:4px solid var(--accent)">'
+                 f'<span class="tag">совет дня</span><p style="font-size:18px;margin:8px 0 0">{esc(tip_of_day)}</p></div>')
+        body += '<div class="grid">' + "".join(
+            f'<div class="card"><div class="ico">{icon("sparkle", 22)}</div><p>{esc(tip)}</p></div>'
+            for tip in TIPS) + '</div>'
+        body += ('<div class="actions" style="margin-top:22px"><a class="btn" href="/learn">К урокам</a>'
+                 '<a class="btn ghost" href="/mistakes">Разобрать ошибки</a></div>')
+        self.send(page("Советы", body, "/tips"))
+
+    def history_page(self):
+        activity = self.store.daily_counts(30)
+        summary = self.store.stats()
+        peak = max((value for _, value in activity), default=0) or 1
+        study_days = sum(1 for _, value in activity if value)
+        bars = "".join(
+            f'<div class="bar-day" title="{iso}: {value}"><i style="height:{max(3, round(90 * value / peak))}%"></i>'
+            f'<span>{iso[8:]}</span></div>' for iso, value in activity)
+        body = lead("Активность", f"30 дней · дней с занятиями: {study_days} · "
+                                  f"серия {summary['streak']} (рекорд {summary['best_streak']})")
+        body += (f'<div class="panel" style="max-width:820px;margin:0 auto 20px"><h3>Повторения по дням</h3>'
+                 f'<div class="bars">{bars}</div>'
+                 f'<p class="muted">Всего повторений: {summary["reviews"]} · сегодня: '
+                 f'{summary["today"]} из {summary["goal"]}</p></div>')
+        upcoming = self.store.upcoming(7)
+        rows = "".join(f'<div class="bookmark"><span>{day}</span><b>{count} карточек</b></div>'
+                       for day, count in upcoming.items())
+        body += (f'<div class="panel" style="max-width:640px;margin:0 auto 20px">'
+                 f'<h3>Ближайшая неделя</h3>{rows}</div>')
+        body += ('<div class="actions"><a class="btn" href="/study">Повторить сейчас</a>'
+                 '<a class="btn ghost" href="/stats">Статистика</a></div>')
+        self.send(page("Активность", body, "/history"))
 
     def favorites_page(self):
         body = lead("Избранное", "Сохранённые произведения, закладки манги и история экзаменов.")
@@ -1527,8 +2388,10 @@ class Handler(BaseHTTPRequestHandler):
                     f'<option value="{s}"{" selected" if s == status else ""}>{s}</option>'
                     for s in ("ONGOING", "COMPLETED", "HIATUS")) + '</select>'
                 f'<button class="btn sm">{icon("search")} Найти</button></form>')
-        body = lead("Читалка манги", "MangaDex: оригинал и переводы, закладки, OCR страниц.", form)
-        body += f'<div class="bookmarks"><h2 class="section">Мои закладки</h2><div id="bookmarks-list"></div></div>'
+        body = lead("Читалка манги", "MangaDex: оригинал и переводы, продолжение с места, закладки, OCR страниц.", form)
+        body += ('<div class="bookmarks" id="read-progress"><h2 class="section">Продолжить чтение</h2>'
+                 '<div id="reading-progress"></div></div>'
+                 '<div class="bookmarks"><h2 class="section">Мои закладки</h2><div id="bookmarks-list"></div></div>')
         rows = mangadex_search(query, 8, int(year) if year else None, status)
         if not query:
             body += '<h2 class="section">Популярное</h2>'
@@ -1536,62 +2399,149 @@ class Handler(BaseHTTPRequestHandler):
             body += f"""<div class="result"><h3>{esc(row['title'])} {trans_buttons(row['title_japanese'] or row['title'])}</h3>
 <p class="muted">{esc(row['title_japanese'])} · {esc(row['status'] or '—')} · {row['year'] or '—'}</p>
 <p class="muted">{esc(', '.join(row.get('genres', [])))}</p><p>{esc((row['description'] or '')[:220])}</p>
-<p><a class="btn ghost sm" href="/read?id={row['id']}">{icon('reader')} Главы</a></p></div>"""
+<p><a class="btn ghost sm" href="/read?id={row['id']}&title={quote(row['title'])}">{icon('reader')} Главы</a></p></div>"""
         self.send(page("Читалка", body, "/reader"))
 
     def read(self, q):
         manga_id = q.get("id", [""])[0]
         chapter_id = q.get("chapter", [""])[0]
-        if not manga_id:
+        if not manga_id or not re.fullmatch(r"[A-Za-z0-9\-]+", manga_id):
             return self.redirect("/reader")
+        if chapter_id and not re.fullmatch(r"[A-Za-z0-9\-]+", chapter_id):
+            return self.redirect(f"/read?id={esc(manga_id)}")
         lang = q.get("lang", ["en"])[0]
+        if lang not in {"ja", "en", "ru", "es", "fr", "de", "pt", "it", "zh", "ko"}:
+            lang = "en"
+        query_title = q.get("title", [""])[0]
+        try:
+            manga = mangadex_manga(manga_id)
+        except ApiError:
+            manga = {"title": query_title or f"Манга {manga_id[:8]}", "title_japanese": "",
+                     "status": None, "year": None, "genres": [], "description": ""}
+        title = manga.get("title") or query_title or "Манга"
+        jp_title = manga.get("title_japanese") or ""
+
         if not chapter_id:
             chapters = mangadex_chapters(manga_id, lang)
-            langs = "".join(f'<a class="{"active" if l == lang else ""}" href="/read?id={esc(manga_id)}&lang={l}">{label}</a>'
-                            for l, label in (("ja", "оригинал"), ("en", "перевод EN"), ("ru", "перевод RU")))
-            body = lead("Главы", "Выберите язык и главу.", search_form("/reader", "", "Найти другую мангу"))
-            body += f'<div class="tabs">{langs}</div>'
+            try:
+                langs = mangadex_languages(manga_id)
+            except ApiError:
+                langs = []
+            if lang not in langs:
+                langs = [lang, *langs]
+            labels = {"ja": "оригинал", "en": "EN", "ru": "RU", "es": "ES", "fr": "FR",
+                      "de": "DE", "pt": "PT", "it": "IT", "zh": "ZH", "ko": "KO"}
+            tabs = "".join(
+                f'<a class="{"active" if l == lang else ""}" '
+                f'href="/read?id={esc(manga_id)}&lang={l}&title={quote(title)}">{labels.get(l, l.upper())}</a>'
+                for l in langs[:10])
+            body = lead(title, (jp_title + " · " if jp_title else "") +
+                        f"{esc(manga.get('status') or '—')} · {manga.get('year') or '—'} · глав: {len(chapters)}",
+                        search_form("/reader", "", "Найти другую мангу"))
+            if manga.get("description"):
+                body += f'<p class="muted" style="max-width:760px;margin:0 auto 14px">{esc(manga["description"][:400])}</p>'
+            body += f'<div class="tabs">{tabs}</div>'
             if not chapters:
-                body += '<p class="muted" style="text-align:center">Нет глав на этом языке.</p>'
-            for c in chapters[:120]:
-                body += f"""<div class="result"><h3>Глава {esc(c['chapter'])}{(' · ' + esc(c['title'])) if c['title'] else ''}</h3>
-<p class="muted">{c['pages'] or '?'} страниц · том {esc(c['volume'] or '—')}</p>
-<p><a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(c['id'])}&lang={lang}">{icon('reader')} Читать</a></p></div>"""
-            return self.send(page("Главы", body, "/reader"))
+                body += ('<p class="muted" style="text-align:center">Нет глав на этом языке. '
+                         'Попробуйте оригинал или другой перевод.</p>')
+            first = chapters[0] if chapters else None
+            if first:
+                body += (f'<div class="actions" style="margin-bottom:14px"><a class="btn" '
+                         f'href="/read?id={esc(manga_id)}&chapter={esc(first["id"])}&lang={lang}">'
+                         f'{icon("reader")} Начать с главы {esc(first["chapter"])}</a></div>')
+            rows = ""
+            for c in chapters[:250]:
+                rows += (f'<a class="chapter-row" href="/read?id={esc(manga_id)}&chapter={esc(c["id"])}&lang={lang}">'
+                         f'<span class="chapter-num">{esc(c["chapter"])}</span>'
+                         f'<span class="chapter-title">{esc(c["title"] or "без названия")}</span>'
+                         f'<span class="muted">{c["pages"] or "?"} стр. · том {esc(c["volume"] or "—")}</span></a>')
+            body += f'<div class="chapter-list">{rows}</div>'
+            return self.send(page(title, body, "/reader"))
+
         pages = mangadex_pages(chapter_id)
         try:
             num = min(max(int(q.get("page", ["1"])[0]), 1), pages["count"])
         except ValueError:
             num = 1
         mode = q.get("mode", [""])[0]
+        if mode not in {"strip", "double", "single"}:
+            mode = "single"
+        try:
+            chapters = mangadex_chapters(manga_id, lang)
+        except ApiError:
+            chapters = []
+        ids = [c["id"] for c in chapters]
+        index = ids.index(chapter_id) if chapter_id in ids else -1
+        label = chapters[index]["chapter"] if index >= 0 else "—"
+        prev_chapter = chapters[index - 1] if index > 0 else None
+        next_chapter = chapters[index + 1] if 0 <= index < len(chapters) - 1 else None
         base = f"/read?id={esc(manga_id)}&chapter={esc(chapter_id)}&lang={lang}"
+        step = 2 if mode == "double" else 1
+        prev_page = max(num - step, 1)
+        next_page = min(num + step, pages["count"])
         current = pages["urls"][num - 1]
-        bookmark = {"manga": manga_id, "title": f"Манга {manga_id}", "chapter": chapter_id, "page": num}
-        jump = (f'<form class="search" style="margin:0" action="/read"><input type="hidden" name="id" value="{esc(manga_id)}">'
-                f'<input type="hidden" name="chapter" value="{esc(chapter_id)}"><input type="hidden" name="lang" value="{lang}">'
-                f'<input name="page" type="number" min="1" max="{pages["count"]}" value="{num}" style="max-width:80px">'
-                f'<button class="btn ghost sm">К странице</button></form>')
-        top = (f'<div class="reader-top"><a id="page-prev" href="{base}&page={num-1}">'
-               f'<button class="btn ghost sm">{icon("left")} Назад</button></a><span class="muted">{num} / {pages["count"]}</span>'
-               f'<a id="page-next" href="{base}&page={num+1}"><button class="btn ghost sm">Вперёд {icon("right")}</button></a>'
-               f'{jump}<button class="btn ghost sm" onclick="readerZoom(-120)">−</button>'
-               f'<button class="btn ghost sm" onclick="readerZoom(120)">+</button>'
+        pair = pages["urls"][num:num + 1] if mode == "double" else []
+        bookmark = {"manga": manga_id, "title": title, "chapter": chapter_id,
+                    "chapter_label": label, "page": num}
+        progress = {"manga": manga_id, "title": title, "chapter": chapter_id,
+                    "chapterLabel": label, "page": num, "total": pages["count"], "lang": lang}
+        page_options = "".join(f'<option value="{i}"{" selected" if i == num else ""}>{i}</option>'
+                               for i in range(1, pages["count"] + 1))
+        chapter_options = "".join(
+            f'<option value="/read?id={esc(manga_id)}&chapter={esc(c["id"])}&lang={lang}"'
+            f'{" selected" if c["id"] == chapter_id else ""}>гл. {esc(c["chapter"])}</option>'
+            for c in chapters[:250])
+        chapter_nav = (
+            (f'<a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(prev_chapter["id"])}&lang={lang}" '
+             f'title="Предыдущая глава">{icon("left")} гл. {esc(prev_chapter["chapter"])}</a>'
+             if prev_chapter else '<span class="muted">начало</span>')
+            + (f'<select onchange="if(this.value)location.href=this.value" aria-label="Глава">{chapter_options}</select>'
+               if chapters else "")
+            + (f'<a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(next_chapter["id"])}&lang={lang}" '
+               f'title="Следующая глава">гл. {esc(next_chapter["chapter"])} {icon("right")}</a>'
+               if next_chapter else '<span class="muted">конец</span>'))
+        jump = (f'<select onchange="if(this.value)location.href=this.value" aria-label="Страница">{page_options}</select>')
+        top = (f'<div class="reader-top">'
+               f'<a id="page-prev" href="{base}&page={prev_page}&mode={mode}">'
+               f'<button class="btn ghost sm">{icon("left")} Назад</button></a>'
+               f'<span class="muted">{num}{("–" + str(num + 1)) if pair else ""} / {pages["count"]}</span>'
+               f'<a id="page-next" href="{base}&page={next_page}&mode={mode}">'
+               f'<button class="btn ghost sm">Вперёд {icon("right")}</button></a>'
+               f'{jump}<button class="btn ghost sm" onclick="readerZoom(-120)" aria-label="Мельче">−</button>'
+               f'<button class="btn ghost sm" onclick="readerZoom(120)" aria-label="Крупнее">+</button>'
                f'<button class="btn ghost sm" onclick="readerToggle(\'invert\')">Ночь</button>'
                f'<button class="btn sm" onclick="saveBookmark()">{icon("bookmark")} Закладка</button>'
                f'<button class="btn ghost sm" onclick="toggleTheater()">{icon("reader")} Театр (F)</button>'
                f'<button class="btn ghost sm" onclick="toggleShortcuts()">Клавиши (?)</button>'
                f'<button class="btn ghost sm" onclick="toggleFullscreen()">{icon("external")} Полный экран</button>'
                f'<span id="bm-status" class="muted"></span></div>'
-               f'<div class="reader-bar"><i style="width:{100*num//max(pages["count"],1)}%"></i></div>')
+               f'<div class="reader-bar"><i style="width:{100*num//max(pages["count"], 1)}%"></i></div>')
+        head = (f'<div class="reader-head"><div class="reader-title"><a href="/read?id={esc(manga_id)}&lang={lang}">'
+                f'{esc(title)}</a> <span class="muted">· гл. {esc(label)}</span>'
+                f'{speak_btn(jp_title or title)}</div>'
+                f'<div class="chapter-nav">{chapter_nav}</div></div>')
+        modes = (f'<div class="mode-row"><a class="{"active" if mode == "single" else ""}" href="{base}&mode=single">'
+                 f'страница</a><a class="{"active" if mode == "double" else ""}" href="{base}&mode=double">разворот</a>'
+                 f'<a class="{"active" if mode == "strip" else ""}" href="{base}&mode=strip">лента</a></div>')
         if mode == "strip":
-            imgs = "".join(f'<img src="/image?url={esc(u)}" loading="lazy" alt="страница {i}">' for i, u in enumerate(pages["urls"], 1))
-            stage = f'<div class="reader-stage">{imgs}</div><p><a href="{base}">Постранично</a></p>'
+            imgs = "".join(f'<img src="/image?url={esc(u)}" loading="lazy" alt="страница {i}">'
+                           for i, u in enumerate(pages["urls"], 1))
+            stage = f'<div class="reader-stage">{imgs}</div>'
+        elif mode == "double":
+            second = (f'<img src="/image?url={esc(pair[0])}" alt="страница {num + 1}">' if pair else "")
+            stage = (f'<div class="reader-stage reader-pair"><figure><img id="reader-image" '
+                     f'src="/image?url={esc(current)}" data-ocr="/image?url={esc(current)}" alt="страница {num}">'
+                     f'<figcaption class="muted">{num}</figcaption></figure>'
+                     + (f'<figure>{second}<figcaption class="muted">{num + 1}</figcaption></figure>' if pair else "")
+                     + '</div>')
         else:
             stage = (f'<div class="reader-stage"><img id="reader-image" src="/image?url={esc(current)}" '
-                     f'data-ocr="/image?url={esc(current)}" alt="страница {num}"></div>'
-                     f'<div class="actions"><a href="{base}&mode=strip" class="btn ghost sm">Лентой</a>'
-                     f'<a href="/download?url={esc(current)}&name=page-{num}.jpg" class="btn ghost sm">{icon("download")} Скачать</a>'
-                     f'<button class="btn sm" onclick="ocrPage()">{icon("ocr")} OCR страницы</button></div>')
+                     f'data-ocr="/image?url={esc(current)}" alt="страница {num}"></div>')
+        tools = (f'<div class="actions reader-actions">'
+                 f'<a href="/download?url={esc(current)}&name=page-{num}.jpg" class="btn ghost sm">'
+                 f'{icon("download")} Скачать</a>'
+                 f'<button class="btn sm" onclick="ocrPage()">{icon("ocr")} OCR страницы</button>'
+                 f'<a class="btn ghost sm" href="{base}&mode=strip">Вся глава лентой</a></div>')
         panel = f"""<div class="panel reader-tools"><span class="tag">OCR и перевод</span>
 <p class="muted">Распознайте страницу или введите фразу — получите перевод, ромадзи и разбор слов.</p>
 <div class="search"><input id="panel-text" placeholder="Фраза со страницы"><button class="btn sm" onclick="translatePanel()">Перевести</button></div>
@@ -1599,15 +2549,18 @@ class Handler(BaseHTTPRequestHandler):
 <form method="post" action="/learn-text" style="margin-top:10px"><input type="hidden" name="text" id="ocr-vocab-text">
 <button class="btn ghost sm">{icon('plus')} Разобрать слова</button></form></div>"""
         preload = []
-        if num > 1:
-            preload.append(f"/image?url={quote(pages['urls'][num-2], safe='')}")
-        if num < pages["count"]:
-            preload.append(f"/image?url={quote(pages['urls'][num], safe='')}")
+        for offset in range(1, 4):
+            ahead = num + step * offset
+            if ahead <= pages["count"]:
+                preload.append(f"/image?url={quote(pages['urls'][ahead - 1], safe='')}")
+        if num > step:
+            preload.append(f"/image?url={quote(pages['urls'][num - step - 1], safe='')}")
         preload_js = ("<script>[" + ",".join(f"'{esc(u)}'" for u in preload) +
                       "].forEach(u=>{const i=new Image();i.src=u;});</script>") if preload else ""
         body = (f'<span data-bookmark=\'{html.escape(json.dumps(bookmark), quote=True)}\'></span>'
-                f'<div class="reader-shell">{top}{stage}{top}{panel}{preload_js}</div>')
-        self.send(page("Чтение", body, "/reader", ocr=True,
+                f'<span data-progress=\'{html.escape(json.dumps(progress), quote=True)}\'></span>'
+                f'<div class="reader-shell">{head}{top}{modes}{stage}{tools}{top}{panel}{preload_js}</div>')
+        self.send(page(title, body, "/reader", ocr=True,
                        focus=q.get("focus", [""])[0] == "1"))
 
     def learn_page(self, kind="", media_id="", text=""):
@@ -1637,10 +2590,16 @@ class Handler(BaseHTTPRequestHandler):
             f'{word_menu(c["word"], c.get("reading", ""), c.get("meaning", ""))}</div>'
             for c in self.store.cards)
         saved = q.get("saved", [""])[0]
+        exists = q.get("exists", [""])[0]
         tab = q.get("tab", ["manual"])[0]
         if tab not in {"manual", "generator", "check", "data"}:
             tab = "manual"
-        notice = f'<p class="muted">Сохранено карточек: {esc(saved)}</p>' if saved else ""
+        if saved:
+            notice = '<p class="notice ok">Карточка сохранена. Она уже в сегодняшней очереди повторения.</p>'
+        elif exists:
+            notice = '<p class="notice warn">Такая карточка уже есть в коллекции.</p>'
+        else:
+            notice = ""
         due = self.store.due()
         check = "".join(
             f'<div class="result"><div class="jp" style="font-size:26px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
@@ -1710,9 +2669,18 @@ class Handler(BaseHTTPRequestHandler):
             f'<p>{esc(ru)}</p>{word_menu(jp, reading, ru)}</div>' for jp, reading, ru in rows)
         self.send(page("Слова", body, "/words"))
 
-    def study(self):
+    def study(self, tag=""):
         due = self.store.due()
-        body = lead("Повторение", f"{len(due)} карточек на сегодня.")
+        if tag:
+            due = [c for c in due if tag in c.get("tags", [])]
+        tags = self.store.tags()
+        chips = "".join(
+            f'<a class="{"active" if name == tag else ""}" '
+            f'href="/study{("?tag=" + quote(name)) if name else ""}">{esc(name)} ×{count}</a>'
+            for name, count in tags.items()) if tags else ""
+        body = lead("Повторение", f"{len(due)} карточек на сегодня" + (f" · тег «{esc(tag)}»" if tag else "") + ".")
+        if chips:
+            body += f'<div class="chips"><a class="{"active" if not tag else ""}" href="/study">все</a>{chips}</div>'
         if not due:
             body += '<p class="muted" style="text-align:center">На сегодня всё.</p>'
         for c in due:
@@ -1738,6 +2706,28 @@ class Handler(BaseHTTPRequestHandler):
 <form method="post" action="/goal" class="search"><input name="goal" type="number" min="1" max="100" value="{self.store.goal}">
 <button class="btn sm">Изменить цель</button></form></div>
 <div class="panel" style="max-width:640px;margin:20px auto"><h3>История экзаменов</h3><div id="exam-history"></div></div>"""
+        activity = self.store.daily_counts(14)
+        peak = max((value for _, value in activity), default=0) or 1
+        bars = "".join(
+            f'<div class="bar-day" title="{iso}: {value}"><i style="height:{max(4, round(80 * value / peak))}%"></i>'
+            f'<span>{iso[8:]}</span></div>' for iso, value in activity)
+        body += (f'<div class="panel" style="max-width:640px;margin:20px auto"><h3>Активность за 14 дней</h3>'
+                 f'<div class="bars">{bars}</div>'
+                 f'<p class="muted">Всего на этой неделе: {sum(v for _, v in activity[-7:])} · '
+                 f'рекорд серии: {self.store.best_streak()} дн.</p></div>')
+        upcoming = self.store.upcoming(7)
+        if any(upcoming.values()):
+            rows = "".join(f'<div class="bookmark"><span>{day}</span><b>{count}</b></div>'
+                           for day, count in upcoming.items())
+            body += (f'<div class="panel" style="max-width:640px;margin:20px auto"><h3>Расписание повторений</h3>'
+                     f'{rows}</div>')
+        tags = self.store.tags()
+        if tags:
+            body += ('<div class="panel" style="max-width:640px;margin:20px auto"><h3>Теги</h3>'
+                     '<div class="chips">' + "".join(f'<span class="tag">{esc(tag)} ×{count}</span>'
+                                                     for tag, count in tags.items()) + '</div></div>')
+        body += ('<p style="text-align:center"><a class="btn ghost" href="/mistakes">Дневник ошибок '
+                 f'({len(self.store.data.get("mistakes", []))})</a></p>')
         self.send(page("Статистика", body, "/stats"))
 
     def facts(self, query=""):
@@ -1756,8 +2746,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def tts(self, q):
         text = q.get("q", [""])[0].strip()
+        slow = q.get("slow", ["0"])[0].lower() in {"1", "true", "yes", "on"}
         try:
-            data = tts_audio(text)
+            data = tts_audio(text, slow=slow)
         except ApiError as exc:
             return self.send(json.dumps({"error": str(exc)}, ensure_ascii=False).encode(), 502, "application/json")
         self.send(data, 200, "audio/mpeg", {"Cache-Control": "public, max-age=86400"})

@@ -277,7 +277,8 @@ class NewFeaturesTests(unittest.TestCase):
     def test_courses_have_lessons(self):
         from jishocli.course import COURSES, all_lessons, get_lesson
         self.assertEqual([c["id"] for c in COURSES],
-                         ["START", "BASIC", "PHRASE", "KANJI", "DRILL", "N5", "N4", "N3", "KEIGO"])
+                         ["START", "BASIC", "PHRASE", "KANJI", "DRILL", "N5", "N4", "N3", "KEIGO",
+                          "LISTEN", "READ", "N2", "TRAVEL", "WORK"])
         self.assertGreaterEqual(len(all_lessons()), 100)
         self.assertEqual(get_lesson("01")["id"], "01")
         self.assertEqual(get_lesson("N4-03")["id"], "N4-03")

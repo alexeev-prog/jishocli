@@ -11,14 +11,22 @@ from functools import lru_cache
 from hashlib import sha256
 from html import unescape
 from pathlib import Path
-from datetime import timedelta
 from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlparse
 from urllib.request import ProxyHandler, Request, build_opener, urlopen
-from concurrent.futures import ThreadPoolExecutor
+
+from .util import DiskCache, TTLMemo, data_dir, parallel_map
 
 LOGGER = logging.getLogger("jishocli.api")
-UA = {"User-Agent": "jishocli/0.3", "Accept": "application/json"}
+UA = {"User-Agent": "jishocli/0.8", "Accept": "application/json"}
+
+# Remote metadata caches: they cut repeated round-trips to Jisho, MangaDex,
+# Wikipedia and the translation service to a single file read.
+_DICT_CACHE = DiskCache("dictionary", ttl=30 * 86400)
+_MANGA_CACHE = DiskCache("mangadex", ttl=6 * 3600)
+_WIKI_CACHE = DiskCache("wikipedia", ttl=3 * 86400)
+_TRANSLATE_CACHE = DiskCache("translate", ttl=30 * 86400)
+_MEMO = TTLMemo(ttl=900, maxsize=1024)
 
 
 class ApiError(RuntimeError):
@@ -129,14 +137,36 @@ def _get_text(url: str, timeout: float = 10) -> str:
 
 def cached_image(url: str, max_age_days: int = 30) -> bytes:
     """Disk cache for manga page images (proxy-friendly, offline re-read)."""
-    cache = Path.home() / ".jishocli" / "cache" / "manga"
+    cache = data_dir() / "cache" / "manga"
     path = cache / (sha256(url.encode("utf-8")).hexdigest() + ".jpg")
     if path.exists() and time.time() - path.stat().st_mtime < max_age_days * 86400:
         return path.read_bytes()
     data = fetch_bytes(url)
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(data)
+    tmp = path.with_suffix(".part")
+    tmp.write_bytes(data)
+    tmp.replace(path)
     return data
+
+
+def cached_image_path(url: str, max_age_days: int = 30) -> Path | None:
+    """Return the cached file for a page image without touching the network."""
+    path = data_dir() / "cache" / "manga" / (sha256(url.encode("utf-8")).hexdigest() + ".jpg")
+    if path.exists() and time.time() - path.stat().st_mtime < max_age_days * 86400:
+        return path
+    return None
+
+
+def prefetch_images(urls: list[str], workers: int = 4) -> int:
+    """Warm the manga page cache in the background; returns the count fetched."""
+    def grab(url: str) -> bool:
+        try:
+            cached_image(url)
+            return True
+        except ApiError:
+            return False
+    return sum(1 for ok in parallel_map(grab, urls, workers) if ok)
+
 
 
 def _tts_split(text: str, limit: int = 170) -> list[str]:
@@ -160,15 +190,17 @@ def _tts_split(text: str, limit: int = 170) -> list[str]:
     return result or [text]
 
 
-def _tts_chunk(text: str, lang: str, cache: Path) -> bytes:
-    key = sha256(f"v2:{lang}:{text}".encode("utf-8")).hexdigest()
+def _tts_chunk(text: str, lang: str, cache: Path, slow: bool = False) -> bytes:
+    speed = "0.5" if slow else "1"
+    key = sha256(f"v3:{lang}:{speed}:{text}".encode("utf-8")).hexdigest()
     path = cache / f"{key}.mp3"
     if path.exists() and path.stat().st_size > 500:
         return path.read_bytes()
     variants = (
-        {"ie": "UTF-8", "client": "tw-ob", "tl": lang, "q": text},
-        {"ie": "UTF-8", "client": "tw-ob", "tl": lang, "q": text, "textlen": str(len(text))},
-        {"ie": "UTF-8", "client": "translate-web", "tl": lang, "q": text},
+        {"ie": "UTF-8", "client": "tw-ob", "tl": lang, "q": text, "ttsspeed": speed},
+        {"ie": "UTF-8", "client": "tw-ob", "tl": lang, "q": text, "ttsspeed": speed,
+         "textlen": str(len(text))},
+        {"ie": "UTF-8", "client": "translate-web", "tl": lang, "q": text, "ttsspeed": speed},
     )
     last: Exception | None = None
     for params in variants:
@@ -190,14 +222,18 @@ def _tts_chunk(text: str, lang: str, cache: Path) -> bytes:
     raise ApiError("Сервис озвучки вернул пустой или неверный ответ.")
 
 
-def tts_audio(text: str, lang: str = "ja") -> bytes:
-    """Consistent Japanese TTS with a disk cache, provider retries and chunking."""
+def tts_audio(text: str, lang: str = "ja", slow: bool = False) -> bytes:
+    """Consistent Japanese TTS with a disk cache, provider retries and chunking.
+
+    ``slow`` asks the provider for a genuinely slower recording instead of
+    stretching audio in the browser, which keeps the pitch natural.
+    """
     text = " ".join(text.split())
     if not text:
         raise ApiError("Введите текст для озвучки.")
     cache = Path.home() / ".jishocli" / "tts"
     cache.mkdir(parents=True, exist_ok=True)
-    return b"".join(_tts_chunk(chunk, lang, cache) for chunk in _tts_split(text))
+    return b"".join(_tts_chunk(chunk, lang, cache, slow) for chunk in _tts_split(text))
 
 
 def is_allowed_image_url(url: str) -> bool:
@@ -248,19 +284,74 @@ def download_file(url: str, path) -> int:
 
 
 def search_jisho(query: str) -> list[dict]:
+    key = f"jisho:{query.strip().lower()}"
+    cached = _MEMO.get(key)
+    if cached is not None:
+        return cached
     data = _get(f"https://jisho.org/api/v1/search/words?keyword={quote(query)}")
-    return data.get("data", [])
+    rows = data.get("data", [])
+    _MEMO.put(key, rows)
+    return rows
+
+
+def jisho_many(queries: list[str], workers: int = 6) -> dict[str, list[dict]]:
+    """Look several words up in parallel and keep the input order."""
+    def lookup(query: str):
+        try:
+            return query, search_jisho(query)
+        except ApiError:
+            return query, []
+    results = parallel_map(lookup, list(dict.fromkeys(queries)), workers)
+    return {query: rows for query, rows in (item for item in results if item)}
 
 
 @lru_cache(maxsize=512)
 def kanji_info(character: str) -> dict:
-    return _get(f"https://kanjiapi.dev/v1/kanji/{quote(character)}")
+    key = f"kanji-info:{character}"
+    cached = _DICT_CACHE.get(key)
+    if isinstance(cached, dict):
+        return cached
+    data = _get(f"https://kanjiapi.dev/v1/kanji/{quote(character)}")
+    _DICT_CACHE.put(key, data)
+    return data
 
 
 @lru_cache(maxsize=512)
 def kanji_strokes(character: str) -> str:
     """Stroke-order SVG from KanjiVG (CC BY-SA 3.0, Ulrich Apel)."""
     return _get_text(f"https://raw.githubusercontent.com/KanjiVG/kanjivg/master/kanji/{ord(character):05x}.svg")
+
+
+def kanji_batch(characters: list[str], workers: int = 6) -> list[dict]:
+    """Fetch kanji metadata for several characters at once, skipping failures."""
+    unique = [c for c in dict.fromkeys(characters) if c]
+    rows = parallel_map(lambda c: (c, kanji_info(c)), unique, workers)
+    out = []
+    for item in rows:
+        if not item:
+            continue
+        char, info = item
+        if isinstance(info, dict) and info.get("kanji"):
+            out.append({"character": char, "meanings": info.get("meanings", []),
+                        "on": info.get("on_readings", []), "kun": info.get("kun_readings", []),
+                        "jlpt": info.get("jlpt"), "strokes": info.get("stroke_count"),
+                        "grade": info.get("grade")})
+    return out
+
+
+def kanji_words(character: str, limit: int = 8) -> list[dict]:
+    """Words containing a kanji, ordered by Jisho relevance."""
+    rows = search_jisho(f"#{character}")
+    out = []
+    for row in rows[:limit]:
+        jp = (row.get("japanese") or [{}])[0]
+        senses = row.get("senses") or [{}]
+        out.append({"word": jp.get("word") or jp.get("reading", ""),
+                    "reading": jp.get("reading", ""),
+                    "meaning": "; ".join(senses[0].get("english_definitions", []))[:120],
+                    "common": bool(row.get("is_common")),
+                    "jlpt": next(iter(row.get("jlpt") or []), "")})
+    return out
 
 
 def detect_language(text: str) -> str:
@@ -271,6 +362,39 @@ def detect_language(text: str) -> str:
     return "en"
 
 
+MAX_TRANSLATE_BYTES = 480
+MAX_TRANSLATE_CHARS = 20000
+
+
+def _translate_chunks(text: str, limit: int = MAX_TRANSLATE_BYTES) -> list[str]:
+    """Split long text on sentence boundaries so each piece fits the provider.
+
+    MyMemory accepts roughly 500 bytes per request. Sentences are packed
+    greedily; a single oversized sentence is cut by characters without
+    breaking UTF-8.
+    """
+    pieces = re.findall(r"[^。．.!?！？\n]+[。．.!?！？]?", text) or [text]
+    chunks: list[str] = []
+    current = ""
+    for piece in pieces:
+        candidate = current + piece
+        if len(candidate.encode("utf-8")) <= limit:
+            current = candidate
+            continue
+        if current.strip():
+            chunks.append(current)
+        current = piece
+        while len(current.encode("utf-8")) > limit:
+            cut = len(current)
+            while cut > 1 and len(current[:cut].encode("utf-8")) > limit:
+                cut -= 1
+            chunks.append(current[:cut])
+            current = current[cut:]
+    if current.strip():
+        chunks.append(current)
+    return [chunk for chunk in chunks if chunk.strip()] or [text]
+
+
 @lru_cache(maxsize=256)
 def translate(text: str, source: str, target: str) -> str:
     if source == "auto":
@@ -279,8 +403,14 @@ def translate(text: str, source: str, target: str) -> str:
         return text
     if not text.strip():
         raise ApiError("Введите текст для перевода.")
-    if len(text.encode('utf-8')) > 500:
-        raise ApiError("MyMemory принимает до 500 байт за запрос. Сократите текст.")
+    if len(text) > MAX_TRANSLATE_CHARS:
+        raise ApiError(f"Слишком длинный текст: до {MAX_TRANSLATE_CHARS} символов.")
+    if len(text.encode("utf-8")) > 500:
+        parts = _translate_chunks(text)
+        if len(parts) > 1:
+            translated = [translate(part, source, target) for part in parts]
+            return " ".join(part.strip() for part in translated if part.strip())
+        text = parts[0]
     data = _get("https://api.mymemory.translated.net/get?" + urlencode({
         "q": text, "langpair": f"{source}|{target}",
     }))
@@ -452,13 +582,33 @@ def search_media(query: str, kind: str, limit: int, genre: str | None = None,
 def search_topics(query: str, language: str, limit: int) -> list[dict]:
     if language not in {"ru", "en", "ja"}:
         raise ApiError("Для Wikipedia доступны ru, en и ja.")
+    key = f"topics:{language}:{limit}:{query.strip().lower()}"
+    cached = _WIKI_CACHE.get(key)
+    if isinstance(cached, list):
+        return cached
     params = urlencode({"action": "query", "format": "json", "generator": "search",
                         "gsrsearch": query, "gsrlimit": min(limit, 20), "prop": "extracts|info",
                         "exintro": 1, "explaintext": 1, "inprop": "url", "exsentences": 3})
     data = _get(f"https://{language}.wikipedia.org/w/api.php?{params}")
     if "error" in data:
         raise ApiError("Wikipedia: " + data["error"].get("info", "ошибка запроса"))
-    return sorted(data.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
+    rows = sorted(data.get("query", {}).get("pages", {}).values(), key=lambda p: p.get("index", 0))
+    _WIKI_CACHE.put(key, rows)
+    return rows
+
+
+def random_wiki(language: str = "ru") -> dict:
+    """Random Wikipedia article intro — a 'learn something new' helper."""
+    params = urlencode({"action": "query", "format": "json", "generator": "random",
+                        "grnnamespace": 0, "grnlimit": 1, "prop": "extracts|info",
+                        "exintro": 1, "explaintext": 1, "inprop": "url", "exsentences": 4})
+    data = _get(f"https://{language}.wikipedia.org/w/api.php?{params}")
+    pages = data.get("query", {}).get("pages", {})
+    if not pages:
+        raise ApiError("Wikipedia: не удалось получить статью")
+    page = next(iter(pages.values()))
+    return {"title": page.get("title", ""), "extract": page.get("extract", ""),
+            "url": page.get("fullurl", "")}
 
 
 def search_kanji(character: str) -> dict:
@@ -473,6 +623,10 @@ _MD_RATINGS = [("contentRating[]", "safe"), ("contentRating[]", "suggestive")]
 
 def mangadex_search(title: str, limit: int = 5, year: int | None = None,
                     status: str | None = None) -> list[dict]:
+    key = f"search:{title.strip().lower()}:{limit}:{year}:{status}"
+    cached = _MANGA_CACHE.get(key)
+    if isinstance(cached, list) and cached:
+        return cached
     params = [("limit", min(limit, 20))] + _MD_RATINGS
     if title:
         params.insert(0, ("title", title))
@@ -487,17 +641,66 @@ def mangadex_search(title: str, limit: int = 5, year: int | None = None,
     for m in data.get("data", []):
         attrs = m.get("attributes", {})
         titles = attrs.get("title", {})
+        description = attrs.get("description") or {}
         rows.append({"id": m["id"],
                      "title": titles.get("en") or titles.get("ja-ro") or next(iter(titles.values()), "—"),
                      "title_japanese": titles.get("ja") or "",
                      "status": attrs.get("status"), "year": attrs.get("year"),
                      "genres": [g["attributes"]["name"] for g in attrs.get("tags", [])
                                 if "manga" in (g.get("attributes", {}).get("group") or "genre")][:4],
-                     "description": (attrs.get("description") or {}).get("en", "")})
+                     "description": description.get("en") or description.get("ru")
+                     or next(iter(description.values()), "")})
+    if rows:
+        _MANGA_CACHE.put(key, rows)
     return rows
 
 
+def mangadex_manga(manga_id: str) -> dict:
+    """Manga metadata by id — used by the reader header and bookmarks."""
+    key = f"manga:{manga_id}"
+    cached = _MANGA_CACHE.get(key)
+    if isinstance(cached, dict) and cached:
+        return cached
+    data = _get(f"https://api.mangadex.org/manga/{manga_id}")
+    attrs = (data.get("data") or {}).get("attributes", {})
+    titles = attrs.get("title", {})
+    description = attrs.get("description") or {}
+    row = {"id": manga_id,
+           "title": titles.get("en") or titles.get("ja-ro") or next(iter(titles.values()), "Манга"),
+           "title_japanese": titles.get("ja") or "",
+           "status": attrs.get("status"), "year": attrs.get("year"),
+           "genres": [g["attributes"]["name"] for g in attrs.get("tags", [])
+                      if "genre" in (g.get("attributes", {}).get("group") or "")][:6],
+           "description": description.get("en") or description.get("ru")
+           or next(iter(description.values()), "")}
+    if row["title"] != "Манга":
+        _MANGA_CACHE.put(key, row)
+    return row
+
+
+def mangadex_languages(manga_id: str) -> list[str]:
+    """Available translated languages for a manga, most common first."""
+    key = f"langs:{manga_id}"
+    cached = _MANGA_CACHE.get(key)
+    if isinstance(cached, list):
+        return cached
+    params = [("limit", 500), ("order[chapter]", "asc")] + _MD_RATINGS
+    data = _get(f"https://api.mangadex.org/manga/{manga_id}/feed?" + urlencode(params))
+    counts: dict[str, int] = {}
+    for c in data.get("data", []):
+        lang = (c.get("attributes") or {}).get("translatedLanguage")
+        if lang:
+            counts[lang] = counts.get(lang, 0) + 1
+    langs = sorted(counts, key=lambda k: (-counts[k], k))
+    _MANGA_CACHE.put(key, langs)
+    return langs
+
+
 def search_books(query: str, limit: int = 8) -> list[dict]:
+    key = f"books:{limit}:{query.strip().lower()}"
+    cached = _WIKI_CACHE.get(key)
+    if isinstance(cached, list):
+        return cached
     params = urlencode({"q": query, "limit": min(limit, 20),
                         "fields": "key,title,author_name,first_publish_year,cover_i,ia,ebook_access,language"})
     data = _get("https://openlibrary.org/search.json?" + params)
@@ -510,6 +713,7 @@ def search_books(query: str, limit: int = 8) -> list[dict]:
                      "year": doc.get("first_publish_year"), "cover": doc.get("cover_i"),
                      "ia": ia, "access": doc.get("ebook_access", ""),
                      "language": (doc.get("language") or [])[:3]})
+    _WIKI_CACHE.put(key, rows)
     return rows
 
 
@@ -518,6 +722,10 @@ def mangadex_popular(limit: int = 8) -> list[dict]:
 
 
 def mangadex_chapters(manga_id: str, language: str = "en", limit: int = 100) -> list[dict]:
+    key = f"chapters:{manga_id}:{language}:{limit}"
+    cached = _MANGA_CACHE.get(key)
+    if isinstance(cached, list) and cached:
+        return cached
     params = [("limit", min(limit, 500)), ("translatedLanguage[]", language),
               ("order[chapter]", "asc")] + _MD_RATINGS
     data = _get(f"https://api.mangadex.org/manga/{manga_id}/feed?" + urlencode(params))
@@ -528,18 +736,27 @@ def mangadex_chapters(manga_id: str, language: str = "en", limit: int = 100) -> 
             continue  # official external chapters have no pages here
         rows.append({"id": c["id"], "chapter": a.get("chapter") or "—",
                      "volume": a.get("volume"), "title": a.get("title") or "",
-                     "pages": a.get("pages"), "language": a.get("translatedLanguage")})
+                     "pages": a.get("pages"), "language": a.get("translatedLanguage"),
+                     "published": (a.get("publishAt") or "")[:10]})
+    if rows:
+        _MANGA_CACHE.put(key, rows)
     return rows
 
 
 def mangadex_pages(chapter_id: str) -> dict:
+    key = f"pages:{chapter_id}"
+    cached = _MANGA_CACHE.get(key)
+    if isinstance(cached, dict) and cached.get("urls"):
+        return cached
     data = _get(f"https://api.mangadex.org/at-home/server/{chapter_id}")
     if data.get("result") != "ok":
         raise ApiError("MangaDex: страницы главы недоступны")
     chapter = data["chapter"]
     base = data["baseUrl"]
-    return {"urls": [f"{base}/data/{chapter['hash']}/{name}" for name in chapter["data"]],
-            "count": len(chapter["data"])}
+    result = {"urls": [f"{base}/data/{chapter['hash']}/{name}" for name in chapter["data"]],
+              "count": len(chapter["data"])}
+    _MANGA_CACHE.put(key, result)
+    return result
 
 
 # --- learning from anime/manga or any Japanese text --------------------------
@@ -556,22 +773,19 @@ def learn_vocab(text: str, limit: int = 8) -> list[dict]:
         if base in seen or len(base) < 2 and not any('\u4e00' <= c <= '\u9fff' for c in base):
             continue
         seen.add(base)
-        entry = {"word": token["word"], "base": base, "reading": token["reading"],
-                 "romaji": token["romaji"], "pos": token["pos"], "meaning": ""}
-        rows.append(entry)
+        rows.append({"word": token["word"], "base": base, "reading": token["reading"],
+                     "romaji": token["romaji"], "pos": token["pos"], "meaning": ""})
         if len(rows) >= limit:
             break
-    def lookup(entry: dict) -> dict:
-        try:
-            matches = search_jisho(entry["base"])
-            if matches:
-                senses = matches[0].get("senses", [])
-                entry["meaning"] = "; ".join(senses[0].get("english_definitions", [])) if senses else ""
-        except ApiError:
-            pass
-        return entry
-    with ThreadPoolExecutor(max_workers=min(6, max(1, len(rows)))) as pool:
-        return list(pool.map(lookup, rows))
+    if not rows:
+        return []
+    found = jisho_many([entry["base"] for entry in rows])
+    for entry in rows:
+        matches = found.get(entry["base"]) or []
+        if matches:
+            senses = matches[0].get("senses") or []
+            entry["meaning"] = "; ".join(senses[0].get("english_definitions", [])) if senses else ""
+    return rows
 
 
 def translate_to_english(text: str, source: str) -> str | None:
