@@ -11,7 +11,17 @@ from pathlib import Path
 
 from .util import data_dir
 
-EXPORT_FIELDS = ("word", "reading", "romaji", "meaning", "example", "tags", "box", "due", "reviews")
+EXPORT_FIELDS = (
+    "word",
+    "reading",
+    "romaji",
+    "meaning",
+    "example",
+    "tags",
+    "box",
+    "due",
+    "reviews",
+)
 
 
 def default_path() -> Path:
@@ -49,10 +59,14 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         try:
-            tmp.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            tmp.write_text(
+                json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
             tmp.replace(self.path)
         except OSError:
-            self.path.write_text(json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8")
+            self.path.write_text(
+                json.dumps(self.data, ensure_ascii=False, indent=2), encoding="utf-8"
+            )
         self._index = None
 
     def reload(self) -> None:
@@ -83,12 +97,23 @@ class Store:
         tags = card.get("tags") or []
         if isinstance(tags, str):
             tags = [t.strip() for t in tags.replace(",", " ").split() if t.strip()]
-        entry = {"word": word, "reading": str(card.get("reading") or "").strip(),
-                 "meaning": str(card.get("meaning") or "").strip(),
-                 "notes": str(card.get("notes") or ""), "example": str(card.get("example") or ""),
-                 "romaji": str(card.get("romaji") or ""), "source": card.get("source", "manual"),
-                 "tags": list(dict.fromkeys(tags)), "box": 0, "ease": 2.5, "interval": 0,
-                 "lapses": 0, "due": card.get("due") or today, "reviews": 0, "created": today}
+        entry = {
+            "word": word,
+            "reading": str(card.get("reading") or "").strip(),
+            "meaning": str(card.get("meaning") or "").strip(),
+            "notes": str(card.get("notes") or ""),
+            "example": str(card.get("example") or ""),
+            "romaji": str(card.get("romaji") or ""),
+            "source": card.get("source", "manual"),
+            "tags": list(dict.fromkeys(tags)),
+            "box": 0,
+            "ease": 2.5,
+            "interval": 0,
+            "lapses": 0,
+            "due": card.get("due") or today,
+            "reviews": 0,
+            "created": today,
+        }
         self.data["cards"].append(entry)
         self.save()
         return True
@@ -112,12 +137,15 @@ class Store:
         needle = (query or "").strip().lower()
         if not needle:
             return list(self.cards)
-        return [c for c in self.cards
-                if needle in str(c.get("word", "")).lower()
-                or needle in str(c.get("reading", "")).lower()
-                or needle in str(c.get("meaning", "")).lower()
-                or needle in str(c.get("romaji", "")).lower()
-                or any(needle in t.lower() for t in c.get("tags", []))]
+        return [
+            c
+            for c in self.cards
+            if needle in str(c.get("word", "")).lower()
+            or needle in str(c.get("reading", "")).lower()
+            or needle in str(c.get("meaning", "")).lower()
+            or needle in str(c.get("romaji", "")).lower()
+            or any(needle in t.lower() for t in c.get("tags", []))
+        ]
 
     def tags(self) -> dict[str, int]:
         counts: dict[str, int] = {}
@@ -160,7 +188,9 @@ class Store:
         ease = float(card.get("ease", 2.5))
         interval = int(card.get("interval", 0) or 0)
         reviews = int(card.get("reviews", 0) or 0)
-        ease = _clamp(ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)), 1.3, 2.8)
+        ease = _clamp(
+            ease + (0.1 - (5 - quality) * (0.08 + (5 - quality) * 0.02)), 1.3, 2.8
+        )
         if quality < 3:
             interval = 1
             card["lapses"] = int(card.get("lapses", 0)) + 1
@@ -172,7 +202,10 @@ class Store:
                 interval = 3
             else:
                 interval = max(2, round(interval * ease))
-            card["box"] = min(5, max(int(card.get("box", 0)), (2, 2, 3, 4, 5, 5)[min(5, interval // 4)]))
+            card["box"] = min(
+                5,
+                max(int(card.get("box", 0)), (2, 2, 3, 4, 5, 5)[min(5, interval // 4)]),
+            )
         card["ease"] = round(ease, 2)
         card["interval"] = int(interval)
         card["due"] = (date.today() + timedelta(days=int(interval))).isoformat()
@@ -203,9 +236,13 @@ class Store:
         """Activity per day, oldest first, including empty days."""
         daily = self.data.get("daily", {}) or {}
         today = date.today()
-        return [((today - timedelta(days=offset)).isoformat(),
-                 int(daily.get((today - timedelta(days=offset)).isoformat(), 0)))
-                for offset in range(days - 1, -1, -1)]
+        return [
+            (
+                (today - timedelta(days=offset)).isoformat(),
+                int(daily.get((today - timedelta(days=offset)).isoformat(), 0)),
+            )
+            for offset in range(days - 1, -1, -1)
+        ]
 
     def streak(self) -> int:
         days = set(self.data.get("history", []))
@@ -221,7 +258,9 @@ class Store:
         return count
 
     def best_streak(self) -> int:
-        days = sorted({date.fromisoformat(d) for d in self.data.get("history", []) if d})
+        days = sorted(
+            {date.fromisoformat(d) for d in self.data.get("history", []) if d}
+        )
         best = current = 0
         previous: date | None = None
         for day in days:
@@ -248,14 +287,22 @@ class Store:
 
     # --- mistake journal -----------------------------------------------------
 
-    def add_mistake(self, prompt: str, answer: str, chosen: str = "", source: str = "quiz") -> None:
+    def add_mistake(
+        self, prompt: str, answer: str, chosen: str = "", source: str = "quiz"
+    ) -> None:
         """Keep a short journal of wrong answers so they can be reviewed later."""
-        entry = {"prompt": str(prompt)[:300], "answer": str(answer)[:120],
-                 "chosen": str(chosen)[:120], "source": source,
-                 "date": date.today().isoformat()}
+        entry = {
+            "prompt": str(prompt)[:300],
+            "answer": str(answer)[:120],
+            "chosen": str(chosen)[:120],
+            "source": source,
+            "date": date.today().isoformat(),
+        }
         mistakes = self.data.setdefault("mistakes", [])
-        if any(m.get("prompt") == entry["prompt"] and m.get("answer") == entry["answer"]
-               for m in mistakes):
+        if any(
+            m.get("prompt") == entry["prompt"] and m.get("answer") == entry["answer"]
+            for m in mistakes
+        ):
             return
         mistakes.append(entry)
         del mistakes[:-200]
@@ -276,7 +323,9 @@ class Store:
     def mistake_stats(self) -> dict[str, int]:
         counts: dict[str, int] = {}
         for item in self.data.get("mistakes", []):
-            counts[item.get("source", "quiz")] = counts.get(item.get("source", "quiz"), 0) + 1
+            counts[item.get("source", "quiz")] = (
+                counts.get(item.get("source", "quiz"), 0) + 1
+            )
         return counts
 
     # --- summaries -----------------------------------------------------------
@@ -284,13 +333,20 @@ class Store:
     def stats(self) -> dict:
         cards = self.cards
         learned = sum(1 for c in cards if int(c.get("box", 0)) >= 3)
-        return {"total": len(cards), "due": self.due_count(), "learned": learned,
-                "new": sum(1 for c in cards if int(c.get("reviews", 0)) == 0),
-                "streak": self.streak(), "best_streak": self.best_streak(),
-                "reviews": self.total_reviews(), "today": self.today_count(),
-                "goal": self.goal, "tags": self.tags(),
-                "lessons": len(self.data.get("lessons", [])),
-                "mistakes": len(self.data.get("mistakes", []))}
+        return {
+            "total": len(cards),
+            "due": self.due_count(),
+            "learned": learned,
+            "new": sum(1 for c in cards if int(c.get("reviews", 0)) == 0),
+            "streak": self.streak(),
+            "best_streak": self.best_streak(),
+            "reviews": self.total_reviews(),
+            "today": self.today_count(),
+            "goal": self.goal,
+            "tags": self.tags(),
+            "lessons": len(self.data.get("lessons", [])),
+            "mistakes": len(self.data.get("mistakes", [])),
+        }
 
     # --- export / import -----------------------------------------------------
 
@@ -313,15 +369,23 @@ class Store:
         return json.dumps(self.data, ensure_ascii=False, indent=2)
 
     def export_markdown(self) -> str:
-        lines = ["# Мои карточки jishocli", "",
-                 f"Всего: {len(self.cards)} · к повторению: {self.due_count()} · "
-                 f"серия: {self.streak()} дн.", ""]
+        lines = [
+            "# Мои карточки jishocli",
+            "",
+            (
+                f"Всего: {len(self.cards)} · к повторению: {self.due_count()} · "
+                f"серия: {self.streak()} дн."
+            ),
+            "",
+        ]
         if not self.cards:
             lines.append("_Пока пусто._")
         for card in sorted(self.cards, key=lambda c: c.get("word", "")):
             reading = f" ({card['reading']})" if card.get("reading") else ""
-            lines.append(f"- **{card.get('word', '')}**{reading} — {card.get('meaning') or '—'}"
-                         + (f" · `{' '.join(card.get('tags', []))}`" if card.get("tags") else ""))
+            lines.append(
+                f"- **{card.get('word', '')}**{reading} — {card.get('meaning') or '—'}"
+                + (f" · `{' '.join(card.get('tags', []))}`" if card.get("tags") else "")
+            )
         return "\n".join(lines) + "\n"
 
     def import_json(self, text: str) -> int:
@@ -345,23 +409,47 @@ class Store:
             raise ValueError("В CSV нужна колонка word")
         added = 0
         for row in reader:
-            tags = [t.strip() for t in str(row.get("tags") or "").split(",") if t.strip()]
-            if self.add({"word": row.get("word", ""), "reading": row.get("reading", ""),
-                         "romaji": row.get("romaji", ""), "meaning": row.get("meaning", ""),
-                         "example": row.get("example", ""), "source": "csv", "tags": tags}):
+            tags = [
+                t.strip() for t in str(row.get("tags") or "").split(",") if t.strip()
+            ]
+            if self.add(
+                {
+                    "word": row.get("word", ""),
+                    "reading": row.get("reading", ""),
+                    "romaji": row.get("romaji", ""),
+                    "meaning": row.get("meaning", ""),
+                    "example": row.get("example", ""),
+                    "source": "csv",
+                    "tags": tags,
+                }
+            ):
                 added += 1
         return added
 
     def export_anki(self) -> str:
-        lines = ["#separator:tab", "#html:false", "#tags column:4", "#columns:Front\tBack\tReading\tTags"]
+        lines = [
+            "#separator:tab",
+            "#html:false",
+            "#tags column:4",
+            "#columns:Front\tBack\tReading\tTags",
+        ]
         for card in self.cards:
-            front = card["word"] + (f" ({card['reading']})" if card.get("reading") else "")
-            back = card.get("meaning", "") + (f"\n{card['example']}" if card.get("example") else "")
+            front = card["word"] + (
+                f" ({card['reading']})" if card.get("reading") else ""
+            )
+            back = card.get("meaning", "") + (
+                f"\n{card['example']}" if card.get("example") else ""
+            )
             tags = " ".join(f"jishocli::{t}" for t in card.get("tags", []))
-            lines.append("\t".join(part.replace("\t", " ").replace("\n", "<br>")
-                                   for part in (front, back, card.get("reading", ""), tags)))
+            lines.append(
+                "\t".join(
+                    part.replace("\t", " ").replace("\n", "<br>")
+                    for part in (front, back, card.get("reading", ""), tags)
+                )
+            )
         return "\n".join(lines) + "\n"
 
     def cache_size(self) -> int:
         from .util import dir_size
+
         return dir_size(Path(os.path.expanduser(str(self.path))).parent / "cache")

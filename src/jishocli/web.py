@@ -13,20 +13,45 @@ import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
-from . import kana, quiz as quiz_engine, exam as exam_engine, conversation as convo_engine
-from . import pronunciation, sitegen
-from .api import (ApiError, anilist_detail, cached_image, detect_language, fetch_bytes,
-                  is_allowed_image_url, kanji_info, kanji_strokes, learn_vocab,
-                  mangadex_chapters, mangadex_languages, mangadex_manga, mangadex_pages,
-                  mangadex_popular, mangadex_search, prefetch_images,
-                  search_jisho, search_media, search_topics, search_books, tts_audio, translate)
-from .course import (COURSES, course_by_id, course_of_lesson, course_progress,
-                     complete, get_lesson, lesson_neighbors)
+from . import conversation as convo_engine
+from . import exam as exam_engine
+from . import kana, pronunciation, sitegen
+from . import quiz as quiz_engine
+from .api import (
+    ApiError,
+    anilist_detail,
+    cached_image,
+    detect_language,
+    fetch_bytes,
+    is_allowed_image_url,
+    kanji_info,
+    kanji_strokes,
+    learn_vocab,
+    mangadex_chapters,
+    mangadex_languages,
+    mangadex_manga,
+    mangadex_pages,
+    mangadex_search,
+    search_books,
+    search_jisho,
+    search_media,
+    search_topics,
+    translate,
+    tts_audio,
+)
+from .course import (
+    COURSES,
+    complete,
+    course_by_id,
+    course_progress,
+    get_lesson,
+    lesson_neighbors,
+)
 from .quiz import daily_word
-from .tips import TIPS
 from .renderer import save_svg
 from .romaji import phrase_romaji, reading_romaji
 from .storage import Store
+from .tips import TIPS
 
 LOGGER = logging.getLogger("jishocli.web")
 
@@ -71,9 +96,11 @@ ICONS = {
 
 
 def icon(name: str, size: int = 16) -> str:
-    return (f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
-            f'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
-            f'aria-hidden="true">{ICONS.get(name, ICONS["info"])}</svg>')
+    return (
+        f'<svg width="{size}" height="{size}" viewBox="0 0 24 24" fill="none" '
+        f'stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" '
+        f'aria-hidden="true">{ICONS.get(name, ICONS["info"])}</svg>'
+    )
 
 
 CSS = """
@@ -1070,29 +1097,72 @@ zone.addEventListener('dragleave',()=>zone.classList.remove('drag'));zone.addEve
 """
 
 NAV_GROUPS = [
-    ("Обучение", [("/learn", "Курсы", "book"), ("/exam", "Экзамен", "quiz"),
-                  ("/quiz", "Тесты", "quiz"), ("/cards", "Карточки", "cards"), ("/study", "Повторение", "refresh"),
-                  ("/stats", "Статистика", "chart"), ("/history", "Активность", "clock"),
-                  ("/tips", "Советы", "sparkle")]),
-    ("Практика", [("/conversation", "Общение", "chat"), ("/shadowing", "Аудирование", "headphones"),
-                  ("/builder", "Конструктор", "sparkle"), ("/random", "Случайное слово", "shuffle"),
-                  ("/flashcards", "Карточки+", "cards"), ("/mistakes", "Ошибки", "info"),
-                  ("/favorites", "Избранное", "heart")]),
-    ("Язык", [("/search", "Словарь", "search"), ("/words", "Слова N5", "book"),
-              ("/translate", "Перевод", "language"), ("/pronunciation", "Произношение", "volume"),
-              ("/hiragana", "Хирагана", "book"), ("/katakana", "Катакана", "book"),
-              ("/kanji", "Кандзи", "pen"), ("/draw", "Письмо", "pen"),
-              ("/write", "Слова и фразы", "layers"), ("/ocr", "OCR", "ocr")]),
-    ("Культура", [("/anime", "Аниме", "tv"), ("/manga", "Манга", "layers"),
-                  ("/books", "Книги", "book"), ("/reader", "Читалка", "reader"), ("/facts", "Факты", "globe"),
-                  ("/studio", "Студия сайтов", "sparkle")]),
+    (
+        "Обучение",
+        [
+            ("/learn", "Курсы", "book"),
+            ("/exam", "Экзамен", "quiz"),
+            ("/quiz", "Тесты", "quiz"),
+            ("/cards", "Карточки", "cards"),
+            ("/study", "Повторение", "refresh"),
+            ("/stats", "Статистика", "chart"),
+            ("/history", "Активность", "clock"),
+            ("/tips", "Советы", "sparkle"),
+        ],
+    ),
+    (
+        "Практика",
+        [
+            ("/conversation", "Общение", "chat"),
+            ("/shadowing", "Аудирование", "headphones"),
+            ("/builder", "Конструктор", "sparkle"),
+            ("/random", "Случайное слово", "shuffle"),
+            ("/flashcards", "Карточки+", "cards"),
+            ("/mistakes", "Ошибки", "info"),
+            ("/favorites", "Избранное", "heart"),
+        ],
+    ),
+    (
+        "Язык",
+        [
+            ("/search", "Словарь", "search"),
+            ("/words", "Слова N5", "book"),
+            ("/translate", "Перевод", "language"),
+            ("/pronunciation", "Произношение", "volume"),
+            ("/hiragana", "Хирагана", "book"),
+            ("/katakana", "Катакана", "book"),
+            ("/kanji", "Кандзи", "pen"),
+            ("/draw", "Письмо", "pen"),
+            ("/write", "Слова и фразы", "layers"),
+            ("/ocr", "OCR", "ocr"),
+        ],
+    ),
+    (
+        "Культура",
+        [
+            ("/anime", "Аниме", "tv"),
+            ("/manga", "Манга", "layers"),
+            ("/books", "Книги", "book"),
+            ("/reader", "Читалка", "reader"),
+            ("/facts", "Факты", "globe"),
+            ("/studio", "Студия сайтов", "sparkle"),
+        ],
+    ),
 ]
 
-ACCENTS = [("#c0392b", "красный"), ("#3b5bdb", "индиго"), ("#5a7d4f", "матча"),
-           ("#c76b8f", "сакура"), ("#b98a2f", "золото"), ("#7d4fc9", "фиолет")]
-DRAW_SAMPLES = list("あいうえおかきくけこアイウエオカキクケコ") + list("日月火水木金土山川人大小中上学")
+ACCENTS = [
+    ("#c0392b", "красный"),
+    ("#3b5bdb", "индиго"),
+    ("#5a7d4f", "матча"),
+    ("#c76b8f", "сакура"),
+    ("#b98a2f", "золото"),
+    ("#7d4fc9", "фиолет"),
+]
+DRAW_SAMPLES = list("あいうえおかきくけこアイウエオカキクケコ") + list(
+    "日月火水木金土山川人大小中上学"
+)
 TESSERACT_SCRIPT = '<script src="https://cdn.jsdelivr.net/npm/tesseract.js@7.0.0/dist/tesseract.min.js"></script>'
-SETTINGS_BOOT = '''<script>(function(){try{
+SETTINGS_BOOT = """<script>(function(){try{
 var s={};try{s=JSON.parse(localStorage.getItem('jishocli:settings')||'{}')||{};}catch(e){}
 var r=document.documentElement;
 var legacy=localStorage.getItem('jishocli-theme');
@@ -1113,10 +1183,21 @@ if(s.fontJP&&jp[s.fontJP])r.style.setProperty('--font-jp',jp[s.fontJP]);
 if(s.fontSize)r.style.setProperty('--font-size',s.fontSize+'px');
 if(s.fieldScale)r.style.setProperty('--field-scale',s.fieldScale);
 if(s.radius)r.style.setProperty('--radius',s.radius+'px');
-}catch(e){}})();</script>'''
+}catch(e){}})();</script>"""
 
-GENRES = ["Action", "Adventure", "Fantasy", "Drama", "Romance", "Comedy", "Sci-Fi",
-          "Slice of Life", "Mystery", "Historical", "Supernatural"]
+GENRES = [
+    "Action",
+    "Adventure",
+    "Fantasy",
+    "Drama",
+    "Romance",
+    "Comedy",
+    "Sci-Fi",
+    "Slice of Life",
+    "Mystery",
+    "Historical",
+    "Supernatural",
+]
 
 
 def esc(text) -> str:
@@ -1125,15 +1206,19 @@ def esc(text) -> str:
 
 def speak_btn(text: str, big: bool = False) -> str:
     arg = html.escape(json.dumps(str(text), ensure_ascii=False), quote=True)
-    return (f' <button type="button" class="speak{" big" if big else ""}" '
-            f'onclick="speak({arg})" title="Озвучить">{icon("volume", 18 if big else 14)}</button>')
+    return (
+        f' <button type="button" class="speak{" big" if big else ""}" '
+        f'onclick="speak({arg})" title="Озвучить">{icon("volume", 18 if big else 14)}</button>'
+    )
 
 
 def trans_buttons(text: str) -> str:
     arg = html.escape(json.dumps(str(text), ensure_ascii=False), quote=True)
-    return "".join(f'<button class="trans-btn" data-text="{arg}" data-to="{code}" '
-                   f'onclick="quickTranslate(this)">{label}</button>'
-                   for code, label in (("en", "EN"), ("ru", "RU"), ("ja", "JA")))
+    return "".join(
+        f'<button class="trans-btn" data-text="{arg}" data-to="{code}" '
+        f'onclick="quickTranslate(this)">{label}</button>'
+        for code, label in (("en", "EN"), ("ru", "RU"), ("ja", "JA"))
+    )
 
 
 def voice_text(text: str) -> str:
@@ -1141,15 +1226,19 @@ def voice_text(text: str) -> str:
     chunks = [c.strip() for c in str(text).split("\n") if c.strip()]
     if not chunks:
         return ""
-    return "".join(f'<span class="voice-line">{esc(c)}{speak_btn(c)}{trans_buttons(c)}</span><br>'
-                   for c in chunks)
+    return "".join(
+        f'<span class="voice-line">{esc(c)}{speak_btn(c)}{trans_buttons(c)}</span><br>'
+        for c in chunks
+    )
 
 
 def link(url: str, label: str) -> str:
     return f'<a href="{esc(url)}" target="_blank" rel="noreferrer">{esc(label)} {icon("external", 13)}</a>'
 
 
-def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool = False) -> bytes:
+def page(
+    title: str, body: str, path: str = "", ocr: bool = False, focus: bool = False
+) -> bytes:
     def active(href: str) -> bool:
         if path.startswith("/lesson/") and href == "/learn":
             return True
@@ -1162,17 +1251,24 @@ def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool =
     groups = ""
     drawer = ""
     for label, items in NAV_GROUPS:
-        links = "".join(f'<a href="{href}"{" class=active" if active(href) else ""}>'
-                        f'{icon(ico, 15)}{text}</a>' for href, text, ico in items)
+        links = "".join(
+            f'<a href="{href}"{" class=active" if active(href) else ""}>'
+            f"{icon(ico, 15)}{text}</a>"
+            for href, text, ico in items
+        )
         here = " here" if any(active(h) for h, _, _ in items) else ""
-        groups += (f'<details class="navgroup{here}"><summary>{label}</summary>'
-                   f'<div class="dropdown">{links}</div></details>')
+        groups += (
+            f'<details class="navgroup{here}"><summary>{label}</summary>'
+            f'<div class="dropdown">{links}</div></details>'
+        )
         is_here = any(active(h) for h, _, _ in items)
-        drawer += (f'<div class="drawer-section">'
-                   f'<button class="drawer-group" data-active="{str(is_here).lower()}" '
-                   f'aria-expanded="false" onclick="toggleDrawerGroup(this)">{label}'
-                   f'<span class="chev">{icon("right", 16)}</span></button>'
-                   f'<div class="drawer-items">{links}</div></div>')
+        drawer += (
+            f'<div class="drawer-section">'
+            f'<button class="drawer-group" data-active="{str(is_here).lower()}" '
+            f'aria-expanded="false" onclick="toggleDrawerGroup(this)">{label}'
+            f'<span class="chev">{icon("right", 16)}</span></button>'
+            f'<div class="drawer-items">{links}</div></div>'
+        )
     trail = ""
     if path and path != "/":
         section, label = "", ""
@@ -1184,86 +1280,112 @@ def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool =
             if label:
                 break
         if not label:
-            for prefix, (sec, lab) in (("/lesson", ("Обучение", "Урок")),
-                                       ("/read", ("Культура", "Читалка")),
-                                       ("/reader", ("Культура", "Читалка")),
-                                       ("/title", ("Культура", "Произведение")),
-                                       ("/book", ("Культура", "Книга")),
-                                       ("/settings", ("Система", "Настройки"))):
+            for prefix, (sec, lab) in (
+                ("/lesson", ("Обучение", "Урок")),
+                ("/read", ("Культура", "Читалка")),
+                ("/reader", ("Культура", "Читалка")),
+                ("/title", ("Культура", "Произведение")),
+                ("/book", ("Культура", "Книга")),
+                ("/settings", ("Система", "Настройки")),
+            ):
                 if path.startswith(prefix):
                     section, label = sec, lab
                     break
         label = label or title
-        trail = (f'<nav class="crumbs" aria-label="Хлебные крошки"><a href="/">Главная</a>'
-                 + (f'<span>{esc(section)}</span>' if section else "")
-                 + f'<b>{esc(label)}</b></nav>')
-    palette_items = [{"label": text, "group": group_name, "href": href}
-                     for group_name, items in NAV_GROUPS for href, text, _ico in items]
+        trail = (
+            '<nav class="crumbs" aria-label="Хлебные крошки"><a href="/">Главная</a>'
+            + (f"<span>{esc(section)}</span>" if section else "")
+            + f"<b>{esc(label)}</b></nav>"
+        )
+    palette_items = [
+        {"label": text, "group": group_name, "href": href}
+        for group_name, items in NAV_GROUPS
+        for href, text, _ico in items
+    ]
     palette_items += [
         {"label": "Случайное слово", "group": "Действие", "href": "/random"},
         {"label": "Студия сайтов", "group": "Действие", "href": "/studio"},
         {"label": "Совет дня", "group": "Действие", "href": "/tips"},
-        {"label": "Новый смешанный тест", "group": "Действие", "href": "/quiz?type=mixed&count=10"},
+        {
+            "label": "Новый смешанный тест",
+            "group": "Действие",
+            "href": "/quiz?type=mixed&count=10",
+        },
         {"label": "Экзамен JLPT", "group": "Действие", "href": "/exam"},
         {"label": "Произношение и моры", "group": "Действие", "href": "/pronunciation"},
         {"label": "Дневник ошибок", "group": "Действие", "href": "/mistakes"},
         {"label": "Настройки", "group": "Система", "href": "/settings"},
     ]
     palette_json = json.dumps(palette_items, ensure_ascii=False)
-    swatches = ("<button style=\"background:#c0392b\" title=\"По умолчанию\" onclick=\"setAccent('#c0392b')\">·</button>" +
-                "".join(f'<button style="background:{c}" title="{n}" aria-label="{n}" onclick="setAccent(\'{c}\')"></button>'
-                        for c, n in ACCENTS))
+    swatches = (
+        '<button style="background:#c0392b" title="По умолчанию" onclick="setAccent(\'#c0392b\')">·</button>'
+        + "".join(
+            f'<button style="background:{c}" title="{n}" aria-label="{n}" onclick="setAccent(\'{c}\')"></button>'
+            for c, n in ACCENTS
+        )
+    )
     footer = f"""<footer><div class="wrap"><div class="footer-grid">
 <div><h4>jishocli</h4><p>Японский словарь и учебник в терминале и браузере.</p>
 <p>Словарь Jisho · Janome · AniList · MangaDex · KanjiVG.</p></div>
 <div><h4>Обучение</h4><a href="/learn">Курсы с нуля</a><a href="/quiz">Тесты</a><a href="/draw">Письмо</a><a href="/cards?tab=generator">Генератор карточек</a><a href="/cards">Карточки</a></div>
 <div><h4>Инструменты</h4><a href="/ocr">OCR текста</a><a href="/translate">Перевод</a><a href="/reader">Читалка</a><a href="/stats">Статистика</a><a href="/history">Активность</a><a href="/tips">Советы</a><a href="/settings">Настройки</a></div>
-<div><h4>Данные</h4><a href="/export.csv">Экспорт CSV</a><a href="/export.anki">Экспорт Anki</a>{link('https://www.jlpt.jp/e/', 'JLPT')}</div>
+<div><h4>Данные</h4><a href="/export.csv">Экспорт CSV</a><a href="/export.anki">Экспорт Anki</a>{link("https://www.jlpt.jp/e/", "JLPT")}</div>
 </div><div class="footer-bottom">Карточки и прогресс хранятся локально · KanjiVG: CC BY-SA 3.0</div></div></footer>"""
-    return (f'<!doctype html><html lang="ru"><head><meta charset="utf-8">'
-            f'<meta name="viewport" content="width=device-width,initial-scale=1">'
-            f'<title>{esc(title)} · jishocli</title><style>{CSS}</style>{SETTINGS_BOOT}</head>'
-            f'<body{" class=reader-init-theater" if focus else ""}>'
-            f'<header class="site-header"><div class="wrap header-inner">'
-            f'<button class="burger" onclick="toggleDrawer()" aria-label="Меню" aria-expanded="false">{icon("menu", 18)}</button>'
-            f'<a class="brand" href="/"><span class="hanko">辞</span><h1>jishocli<small>日本語</small></h1></a>'
-            f'<form class="head-search" action="/search"><input name="q" placeholder="Найти слово…"></form>'
-            f'<nav class="nav">{groups}</nav><div class="controls">'
-            f'<a class="btn-icon" href="/settings" title="Настройки" aria-label="Настройки">{icon("gear", 15)}</a>'
-            f'<button class="btn-icon" onclick="openPalette()" title="Быстрый переход (Ctrl+K)" aria-label="Быстрый переход">{icon("search", 15)}</button>'
-            f'<div class="palette-wrap"><button class="btn-icon" onclick="togglePalette()" title="Акцент">{icon("palette")}</button>'
-            f'<div class="palette" id="palette">{swatches}</div></div>'
-            f'<label class="theme-toggle"><input id="theme-dark" type="checkbox" onchange="theme(this.checked)">'
-            f'<i class="switch"></i>тема</label></div></div></header>'
-            f'<div class="overlay" id="drawer-overlay" onclick="toggleDrawer()"></div>'
-            f'<aside class="drawer" id="drawer"><div class="drawer-head"><b>Навигация</b>'
-            f'<button class="btn-icon" onclick="toggleDrawer()">{icon("close")}</button></div>{drawer}</aside>'
-            f'<div id="loadbar"></div>'
-            f'<main class="wrap"><audio id="tts-audio" preload="none"></audio>{trail}{body}</main>{footer}'
-            f'<div id="toast"></div>'
-            f'<div id="palette-dialog" class="cmd"><div class="cmd-box">'
-            f'<input id="cmd-input" placeholder="Раздел, страница или действие…" autocomplete="off" '
-            f'aria-label="Быстрый переход"><div id="cmd-list" class="cmd-list"></div>'
-            f'<div class="cmd-foot"><span>↑↓ — выбор</span><span>Enter — открыть</span>'
-            f'<span>Esc — закрыть</span></div></div></div>'
-            f'<div id="shortcuts"><h3>Горячие клавиши</h3>'
-            f'<p class="muted">Ctrl/⌘ + K — быстрый переход<br>← / → — страницы манги<br>F — театральный режим<br>B — закладка<br>'
-            f'O — OCR страницы<br>T — перевод<br>? — эта справка<br>Esc — закрыть</p>'
-            f'<p style="text-align:center"><button class="btn ghost sm" onclick="toggleShortcuts()">Закрыть</button></p></div>'
-            f'<div id="trans-panel"><div style="display:flex;justify-content:space-between">'
-            f'<b>Перевод</b><button class="btn-icon" onclick="closeTrans()">{icon("close",14)}</button></div>'
-            f'<div id="trans-body"></div></div>'
-            f'{TESSERACT_SCRIPT if ocr else ""}'
-            f'<script>window.PALETTE_ITEMS={palette_json};</script><script>{JS}</script></body></html>').encode()
+    return (
+        f'<!doctype html><html lang="ru"><head><meta charset="utf-8">'
+        f'<meta name="viewport" content="width=device-width,initial-scale=1">'
+        f"<title>{esc(title)} · jishocli</title><style>{CSS}</style>{SETTINGS_BOOT}</head>"
+        f"<body{' class=reader-init-theater' if focus else ''}>"
+        f'<header class="site-header"><div class="wrap header-inner">'
+        f'<button class="burger" onclick="toggleDrawer()" aria-label="Меню" aria-expanded="false">{icon("menu", 18)}</button>'
+        f'<a class="brand" href="/"><span class="hanko">辞</span><h1>jishocli<small>日本語</small></h1></a>'
+        f'<form class="head-search" action="/search"><input name="q" placeholder="Найти слово…"></form>'
+        f'<nav class="nav">{groups}</nav><div class="controls">'
+        f'<a class="btn-icon" href="/settings" title="Настройки" aria-label="Настройки">{icon("gear", 15)}</a>'
+        f'<button class="btn-icon" onclick="openPalette()" title="Быстрый переход (Ctrl+K)" aria-label="Быстрый переход">{icon("search", 15)}</button>'
+        f'<div class="palette-wrap"><button class="btn-icon" onclick="togglePalette()" title="Акцент">{icon("palette")}</button>'
+        f'<div class="palette" id="palette">{swatches}</div></div>'
+        f'<label class="theme-toggle"><input id="theme-dark" type="checkbox" onchange="theme(this.checked)">'
+        f'<i class="switch"></i>тема</label></div></div></header>'
+        f'<div class="overlay" id="drawer-overlay" onclick="toggleDrawer()"></div>'
+        f'<aside class="drawer" id="drawer"><div class="drawer-head"><b>Навигация</b>'
+        f'<button class="btn-icon" onclick="toggleDrawer()">{icon("close")}</button></div>{drawer}</aside>'
+        f'<div id="loadbar"></div>'
+        f'<main class="wrap"><audio id="tts-audio" preload="none"></audio>{trail}{body}</main>{footer}'
+        f'<div id="toast"></div>'
+        f'<div id="palette-dialog" class="cmd"><div class="cmd-box">'
+        f'<input id="cmd-input" placeholder="Раздел, страница или действие…" autocomplete="off" '
+        f'aria-label="Быстрый переход"><div id="cmd-list" class="cmd-list"></div>'
+        f'<div class="cmd-foot"><span>↑↓ — выбор</span><span>Enter — открыть</span>'
+        f"<span>Esc — закрыть</span></div></div></div>"
+        f'<div id="shortcuts"><h3>Горячие клавиши</h3>'
+        f'<p class="muted">Ctrl/⌘ + K — быстрый переход<br>← / → — страницы манги<br>F — театральный режим<br>B — закладка<br>'
+        f"O — OCR страницы<br>T — перевод<br>? — эта справка<br>Esc — закрыть</p>"
+        f'<p style="text-align:center"><button class="btn ghost sm" onclick="toggleShortcuts()">Закрыть</button></p></div>'
+        f'<div id="trans-panel"><div style="display:flex;justify-content:space-between">'
+        f'<b>Перевод</b><button class="btn-icon" onclick="closeTrans()">{icon("close", 14)}</button></div>'
+        f'<div id="trans-body"></div></div>'
+        f"{TESSERACT_SCRIPT if ocr else ''}"
+        f"<script>window.PALETTE_ITEMS={palette_json};</script><script>{JS}</script></body></html>"
+    ).encode()
 
 
 def lead(title: str, subtitle: str = "", form: str = "") -> str:
-    return f'<div class="lead"><h2>{title}</h2>' + (f'<p>{subtitle}</p>' if subtitle else "") + form + '</div>'
+    return (
+        f'<div class="lead"><h2>{title}</h2>'
+        + (f"<p>{subtitle}</p>" if subtitle else "")
+        + form
+        + "</div>"
+    )
 
 
-def search_form(action: str, value: str = "", placeholder: str = "слово или фраза", extra: str = "") -> str:
-    return (f'<form class="search" action="{action}"><input name="q" value="{esc(value)}" '
-            f'placeholder="{esc(placeholder)}">{extra}<button class="btn sm">{icon("search")} Найти</button></form>')
+def search_form(
+    action: str, value: str = "", placeholder: str = "слово или фраза", extra: str = ""
+) -> str:
+    return (
+        f'<form class="search" action="{action}"><input name="q" value="{esc(value)}" '
+        f'placeholder="{esc(placeholder)}">{extra}<button class="btn sm">{icon("search")} Найти</button></form>'
+    )
 
 
 def vocab_html(rows: list[dict]) -> str:
@@ -1271,11 +1393,11 @@ def vocab_html(rows: list[dict]) -> str:
         return '<p class="muted">Не удалось выделить слова.</p>'
     out = ""
     for v in rows:
-        out += f"""<div class="result"><h3>{esc(v['word'])} <span class="muted">{esc(v['reading'])}</span>{speak_btn(v['word'])}</h3>
-<div class="roma">{esc(v['romaji'])} {trans_buttons(v['word'])}</div><p>{esc(v['pos'])} · {esc(v['meaning'] or '—')}</p>
-<form method="post" action="/card"><input type="hidden" name="word" value="{esc(v['base'])}">
-<input type="hidden" name="reading" value="{esc(v['reading'])}"><input type="hidden" name="meaning" value="{esc(v['meaning'])}">
-<button class="btn ghost sm">{icon('plus')} В карточки</button></form></div>"""
+        out += f"""<div class="result"><h3>{esc(v["word"])} <span class="muted">{esc(v["reading"])}</span>{speak_btn(v["word"])}</h3>
+<div class="roma">{esc(v["romaji"])} {trans_buttons(v["word"])}</div><p>{esc(v["pos"])} · {esc(v["meaning"] or "—")}</p>
+<form method="post" action="/card"><input type="hidden" name="word" value="{esc(v["base"])}">
+<input type="hidden" name="reading" value="{esc(v["reading"])}"><input type="hidden" name="meaning" value="{esc(v["meaning"])}">
+<button class="btn ghost sm">{icon("plus")} В карточки</button></form></div>"""
     return out
 
 
@@ -1284,31 +1406,46 @@ def quiz_html(questions: list[dict]) -> str:
     for i, q in enumerate(questions):
         speak = speak_btn(q["speak"], big=q["kind"] == "audio") if q["speak"] else ""
         if q.get("mode") == "recall":
-            controls = (f'<div class="recall-row"><input class="recall-input" placeholder="Введите ответ">'
-                        f'<button class="btn sm" onclick="checkRecall(this)">Проверить</button></div>')
+            controls = (
+                '<div class="recall-row"><input class="recall-input" placeholder="Введите ответ">'
+                '<button class="btn sm" onclick="checkRecall(this)">Проверить</button></div>'
+            )
         else:
-            controls = '<div class="opts">' + "".join(
-                f'<label><input type="radio" name="q{i}" value="{esc(o)}"><span>{esc(o)}</span></label>'
-                for o in q["options"]) + '</div>'
-        out += (f'<div class="quiz-q" data-answer="{esc(q["answer"])}" data-prompt="{esc(q["prompt"])}" '
-                f'data-explain="{esc(q["explain"])}" data-speak="{esc(q.get("speak") or "")}">'
-                f'<span class="tag">{i+1} · {q["kind"]}</span>{speak}'
-                f'<p style="font-size:17px;margin:6px 0 0">{esc(q["prompt"])}</p>{controls}'
-                f'<div class="explain"></div></div>')
+            controls = (
+                '<div class="opts">'
+                + "".join(
+                    f'<label><input type="radio" name="q{i}" value="{esc(o)}"><span>{esc(o)}</span></label>'
+                    for o in q["options"]
+                )
+                + "</div>"
+            )
+        out += (
+            f'<div class="quiz-q" data-answer="{esc(q["answer"])}" data-prompt="{esc(q["prompt"])}" '
+            f'data-explain="{esc(q["explain"])}" data-speak="{esc(q.get("speak") or "")}">'
+            f'<span class="tag">{i + 1} · {q["kind"]}</span>{speak}'
+            f'<p style="font-size:17px;margin:6px 0 0">{esc(q["prompt"])}</p>{controls}'
+            f'<div class="explain"></div></div>'
+        )
     return out
 
 
 def word_menu(word: str, reading: str = "", meaning: str = "") -> str:
     first_kanji = next((c for c in word if "\u4e00" <= c <= "\u9fff"), "")
     first_char = word[:1]
-    actions = (f'<div class="menu-row">{speak_btn(word)}{trans_buttons(word)}'
-               f'<a class="trans-btn" href="/quiz?type=vocab">тест</a>'
-               + (f'<a class="trans-btn" href="/kanji?q={esc(first_kanji)}">кандзи</a>' if first_kanji else "")
-               + f'<a class="trans-btn" href="/draw?q={esc(first_char)}">писать</a></div>'
-               f'<form method="post" action="/card"><input type="hidden" name="word" value="{esc(word)}">'
-               f'<input type="hidden" name="reading" value="{esc(reading)}">'
-               f'<input type="hidden" name="meaning" value="{esc(meaning)}">'
-               f'<button class="btn ghost sm">{icon("plus")} в карточки</button></form>')
+    actions = (
+        f'<div class="menu-row">{speak_btn(word)}{trans_buttons(word)}'
+        f'<a class="trans-btn" href="/quiz?type=vocab">тест</a>'
+        + (
+            f'<a class="trans-btn" href="/kanji?q={esc(first_kanji)}">кандзи</a>'
+            if first_kanji
+            else ""
+        )
+        + f'<a class="trans-btn" href="/draw?q={esc(first_char)}">писать</a></div>'
+        f'<form method="post" action="/card"><input type="hidden" name="word" value="{esc(word)}">'
+        f'<input type="hidden" name="reading" value="{esc(reading)}">'
+        f'<input type="hidden" name="meaning" value="{esc(meaning)}">'
+        f'<button class="btn ghost sm">{icon("plus")} в карточки</button></form>'
+    )
     return f'<details class="word-menu"><summary>Действия со словом</summary>{actions}</details>'
 
 
@@ -1318,11 +1455,19 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         return
 
-    def send(self, content: bytes, status: int = 200, content_type: str = "text/html; charset=utf-8",
-             extra: dict | None = None):
+    def send(
+        self,
+        content: bytes,
+        status: int = 200,
+        content_type: str = "text/html; charset=utf-8",
+        extra: dict | None = None,
+    ):
         headers = dict(extra or {})
-        if (len(content) > 1024 and "gzip" in self.headers.get("Accept-Encoding", "")
-                and content_type.startswith(("text/", "application/json"))):
+        if (
+            len(content) > 1024
+            and "gzip" in self.headers.get("Accept-Encoding", "")
+            and content_type.startswith(("text/", "application/json"))
+        ):
             content = gzip.compress(content)
             headers["Content-Encoding"] = "gzip"
             headers["Vary"] = "Accept-Encoding"
@@ -1353,15 +1498,22 @@ class Handler(BaseHTTPRequestHandler):
             return self.redirect(f"/lesson/{data.get('id', ['01'])[0]}")
         if path == "/card":
             Handler.store.reload()
-            added = Handler.store.add({"word": data.get("word", [""])[0],
-                                       "reading": data.get("reading", [""])[0],
-                                       "meaning": data.get("meaning", [""])[0], "source": "web"})
+            added = Handler.store.add(
+                {
+                    "word": data.get("word", [""])[0],
+                    "reading": data.get("reading", [""])[0],
+                    "meaning": data.get("meaning", [""])[0],
+                    "source": "web",
+                }
+            )
             flag = "saved=1" if added else "exists=1"
             tab = data.get("tab", [""])[0]
             if tab and tab in {"manual", "generator", "check", "data"}:
                 return self.redirect(f"/cards?tab={tab}&{flag}")
-            target = (data.get("next", [""])[0].strip()
-                      or urlparse(self.headers.get("Referer", "")).path)
+            target = (
+                data.get("next", [""])[0].strip()
+                or urlparse(self.headers.get("Referer", "")).path
+            )
             if not target.startswith("/"):
                 target = "/cards"
             anchor = "#daily" if data.get("source", [""])[0] == "daily" else ""
@@ -1387,16 +1539,26 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/conversation/check":
             scenario = convo_engine.get_scenario(data.get("scenario", [""])[0])
             if not scenario:
-                return self.send(page("Ошибка", lead("Общение", "Сценарий не найден.")), 400)
+                return self.send(
+                    page("Ошибка", lead("Общение", "Сценарий не найден.")), 400
+                )
             chosen = [data.get(f"a{i}", [""])[0] for i in range(len(scenario["turns"]))]
-            return self.conversation_result(scenario, convo_engine.evaluate(scenario, chosen))
+            return self.conversation_result(
+                scenario, convo_engine.evaluate(scenario, chosen)
+            )
         if path == "/exam/submit":
             try:
                 questions = json.loads(data.get("questions", ["[]"])[0])
-                answers = {k[2:]: v[0] for k, v in data.items() if k.startswith("q") and k[2:].isdigit()}
+                answers = {
+                    k[2:]: v[0]
+                    for k, v in data.items()
+                    if k.startswith("q") and k[2:].isdigit()
+                }
                 return self.exam_result(exam_engine.evaluate(questions, answers))
             except (ValueError, TypeError):
-                return self.send(page("Ошибка", lead("Экзамен", "Не удалось проверить ответы.")), 400)
+                return self.send(
+                    page("Ошибка", lead("Экзамен", "Не удалось проверить ответы.")), 400
+                )
         if path == "/cards/bulk":
             saved = 0
             for raw in data.get("cards", []):
@@ -1404,9 +1566,15 @@ class Handler(BaseHTTPRequestHandler):
                     card = json.loads(raw)
                 except ValueError:
                     continue
-                if self.store.add({"word": card.get("word", ""), "reading": card.get("reading", ""),
-                                   "meaning": card.get("meaning", ""),
-                                   "romaji": card.get("romaji", ""), "source": "generator"}):
+                if self.store.add(
+                    {
+                        "word": card.get("word", ""),
+                        "reading": card.get("reading", ""),
+                        "meaning": card.get("meaning", ""),
+                        "romaji": card.get("romaji", ""),
+                        "source": "generator",
+                    }
+                ):
                     saved += 1
             return self.redirect(f"/cards?saved={saved}")
         if path == "/cards/import":
@@ -1436,7 +1604,9 @@ class Handler(BaseHTTPRequestHandler):
             "/": lambda: self.home(q),
             "/learn": lambda: self.courses(q),
             "/search": lambda: self.search(q),
-            "/translate": lambda: self.translate_page(q.get("q", [""])[0], q.get("to", [""])[0]),
+            "/translate": lambda: self.translate_page(
+                q.get("q", [""])[0], q.get("to", [""])[0]
+            ),
             "/kana": lambda: self.kana_index(),
             "/hiragana": lambda: self.kana_page("hira"),
             "/katakana": lambda: self.kana_page("kata"),
@@ -1448,13 +1618,18 @@ class Handler(BaseHTTPRequestHandler):
             "/ocr": lambda: self.ocr_page(),
             "/anime": lambda: self.media("anime", q),
             "/manga": lambda: self.media("manga", q),
-            "/title": lambda: self.title_detail(q.get("kind", ["anime"])[0], q.get("id", [""])[0]),
+            "/title": lambda: self.title_detail(
+                q.get("kind", ["anime"])[0], q.get("id", [""])[0]
+            ),
             "/books": lambda: self.books(q),
             "/book/read": lambda: self.book_read(q),
             "/reader": lambda: self.reader_search(q),
             "/read": lambda: self.read(q),
-            "/vocab": lambda: self.learn_page(kind=q.get("kind", [""])[0],
-                                              media_id=q.get("id", [""])[0], text=q.get("text", [""])[0]),
+            "/vocab": lambda: self.learn_page(
+                kind=q.get("kind", [""])[0],
+                media_id=q.get("id", [""])[0],
+                text=q.get("text", [""])[0],
+            ),
             "/words": lambda: self.words(q),
             "/cards": lambda: self.cards(q),
             "/study": lambda: self.study(q.get("tag", [""])[0]),
@@ -1485,20 +1660,43 @@ class Handler(BaseHTTPRequestHandler):
             if path.startswith("/studio/download/"):
                 return self.studio_download(path.rsplit("/", 1)[1])
             if path == "/export.csv":
-                return self.send(self.store.export_csv().encode(), content_type="text/csv; charset=utf-8",
-                                 extra={"Content-Disposition": 'attachment; filename="jishocli-cards.csv"'})
+                return self.send(
+                    self.store.export_csv().encode(),
+                    content_type="text/csv; charset=utf-8",
+                    extra={
+                        "Content-Disposition": 'attachment; filename="jishocli-cards.csv"'
+                    },
+                )
             if path == "/export.anki":
-                return self.send(self.store.export_anki().encode(), content_type="text/plain; charset=utf-8",
-                                 extra={"Content-Disposition": 'attachment; filename="jishocli-cards.txt"'})
+                return self.send(
+                    self.store.export_anki().encode(),
+                    content_type="text/plain; charset=utf-8",
+                    extra={
+                        "Content-Disposition": 'attachment; filename="jishocli-cards.txt"'
+                    },
+                )
             if path == "/export.md":
-                return self.send(self.store.export_markdown().encode(), content_type="text/markdown; charset=utf-8",
-                                 extra={"Content-Disposition": 'attachment; filename="jishocli-cards.md"'})
+                return self.send(
+                    self.store.export_markdown().encode(),
+                    content_type="text/markdown; charset=utf-8",
+                    extra={
+                        "Content-Disposition": 'attachment; filename="jishocli-cards.md"'
+                    },
+                )
             if path == "/export.json":
-                return self.send(self.store.export_json().encode(), content_type="application/json; charset=utf-8",
-                                 extra={"Content-Disposition": 'attachment; filename="jishocli-cards.json"'})
+                return self.send(
+                    self.store.export_json().encode(),
+                    content_type="application/json; charset=utf-8",
+                    extra={
+                        "Content-Disposition": 'attachment; filename="jishocli-cards.json"'
+                    },
+                )
             if path in routes:
                 return routes[path]()
-            self.send(page("404", lead("Страница не найдена", '<a href="/">На главную</a>')), 404)
+            self.send(
+                page("404", lead("Страница не найдена", '<a href="/">На главную</a>')),
+                404,
+            )
         except Exception as exc:
             LOGGER.exception("Request failed: %s", self.path)
             self.send(page("Ошибка", lead("Не удалось загрузить", esc(exc))), 502)
@@ -1511,65 +1709,114 @@ class Handler(BaseHTTPRequestHandler):
         jp, reading, ru = daily_word()
         notice = ""
         if q.get("saved", [""])[0]:
-            notice = ('<p class="notice ok">Слово дня добавлено в карточки. '
-                      '<a href="/cards">Открыть карточки</a></p>')
+            notice = (
+                '<p class="notice ok">Слово дня добавлено в карточки. '
+                '<a href="/cards">Открыть карточки</a></p>'
+            )
         elif q.get("exists", [""])[0]:
-            notice = ('<p class="notice warn">Это слово уже есть в карточках — повторять его '
-                      'можно на странице повторения.</p>')
-        body = notice + f"""<section class="hero"><span class="hero-glow"></span><span class="kanji-bg">学</span>
+            notice = (
+                '<p class="notice warn">Это слово уже есть в карточках — повторять его '
+                "можно на странице повторения.</p>"
+            )
+        body = (
+            notice
+            + f"""<section class="hero"><span class="hero-glow"></span><span class="kanji-bg">学</span>
 <h1>Японский,<br>понятно.</h1><p>Словарь, курсы с нуля, OCR, читалка манги и карточки в одном месте.</p>
-<div class="actions"><a class="btn" href="/learn">{icon('book')} Начать обучение</a>
-<a class="btn ghost" href="/ocr">{icon('ocr')} Распознать текст</a>
-<a class="btn ghost" href="/quiz">{icon('quiz')} Проверить себя</a></div></section>"""
+<div class="actions"><a class="btn" href="/learn">{icon("book")} Начать обучение</a>
+<a class="btn ghost" href="/ocr">{icon("ocr")} Распознать текст</a>
+<a class="btn ghost" href="/quiz">{icon("quiz")} Проверить себя</a></div></section>"""
+        )
         body += f"""<div class="panel daily"><span class="tag">слово дня</span><div class="jp">{jp}{speak_btn(jp)}</div>
 <div class="roma">{esc(reading_romaji(reading))} {trans_buttons(jp)}</div>
 <p class="muted">{esc(reading)} · {esc(ru)}</p>
 <form method="post" action="/card"><input type="hidden" name="source" value="daily">
 <input type="hidden" name="next" value="/"><input type="hidden" name="word" value="{esc(jp)}">
 <input type="hidden" name="reading" value="{esc(reading)}"><input type="hidden" name="meaning" value="{esc(ru)}">
-<button class="btn sm">{icon('plus')} В карточки</button></form>
+<button class="btn sm">{icon("plus")} В карточки</button></form>
 <p class="muted small">Карточка появится в разделе «Карточки» и попадёт в сегодняшнее повторение.</p></div>"""
         body += '<div class="bookmarks"><h2 class="section">Избранное</h2><div id="favs-list"></div></div>'
-        body += ('<div class="bookmarks" id="home-progress-wrap" style="display:none">'
-                 '<h2 class="section">Продолжить чтение</h2><div id="home-progress"></div></div>')
+        body += (
+            '<div class="bookmarks" id="home-progress-wrap" style="display:none">'
+            '<h2 class="section">Продолжить чтение</h2><div id="home-progress"></div></div>'
+        )
         body += '<h2 class="section">Что хотите сделать?</h2><div class="grid">'
-        tiles = [("/learn", "book", "Курсы с нуля", f"{p['done']}/{p['total']} уроков START пройдено"),
-                 ("/hiragana", "language", "Хирагана", "Все знаки с озвучкой"),
-                 ("/katakana", "language", "Катакана", "Азбука заимствований"),
-                 ("/ocr", "ocr", "OCR текста", "Распознать фото или страницу"),
-                 ("/draw", "pen", "Письмо", "Кандзи и азбуки, оценка схожести"),
-                 ("/write", "layers", "Слова и фразы", "Пишите слова по знакам с общей оценкой"),
-                 ("/reader", "reader", "Читалка манги", "Закладки, оригинал и переводы"),
-                 ("/quiz?type=audio", "volume", "Аудио-тесты", "Слушайте и выбирайте"),
-                 ("/mistakes", "info", "Дневник ошибок",
-                  f"{len(self.store.data.get('mistakes', []))} записей — разберите слабые места"),
-                 ("/lesson/LISTEN-01", "headphones", "Аудирование",
-                  "Курс на слух: мора, っ, ん, сокращения"),
-                 ("/study", "cards", "Повторение", f"{len(self.store.cards)} карточек, серия {self.store.streak()} дн."),
-                 ("/studio", "sparkle", "Студия сайтов",
-                  "Фан-сайт на трёх языках с галереей и озвучкой")]
+        tiles = [
+            (
+                "/learn",
+                "book",
+                "Курсы с нуля",
+                f"{p['done']}/{p['total']} уроков START пройдено",
+            ),
+            ("/hiragana", "language", "Хирагана", "Все знаки с озвучкой"),
+            ("/katakana", "language", "Катакана", "Азбука заимствований"),
+            ("/ocr", "ocr", "OCR текста", "Распознать фото или страницу"),
+            ("/draw", "pen", "Письмо", "Кандзи и азбуки, оценка схожести"),
+            (
+                "/write",
+                "layers",
+                "Слова и фразы",
+                "Пишите слова по знакам с общей оценкой",
+            ),
+            ("/reader", "reader", "Читалка манги", "Закладки, оригинал и переводы"),
+            ("/quiz?type=audio", "volume", "Аудио-тесты", "Слушайте и выбирайте"),
+            (
+                "/mistakes",
+                "info",
+                "Дневник ошибок",
+                f"{len(self.store.data.get('mistakes', []))} записей — разберите слабые места",
+            ),
+            (
+                "/lesson/LISTEN-01",
+                "headphones",
+                "Аудирование",
+                "Курс на слух: мора, っ, ん, сокращения",
+            ),
+            (
+                "/study",
+                "cards",
+                "Повторение",
+                f"{len(self.store.cards)} карточек, серия {self.store.streak()} дн.",
+            ),
+            (
+                "/studio",
+                "sparkle",
+                "Студия сайтов",
+                "Фан-сайт на трёх языках с галереей и озвучкой",
+            ),
+        ]
         for href, ico, title, sub in tiles:
-            body += (f'<a class="card" href="{href}"><div class="ico">{icon(ico, 24)}</div>'
-                     f'<h3>{title}</h3><p>{sub}</p></a>')
-        self.send(page("Главная", body + '</div>', "/"))
+            body += (
+                f'<a class="card" href="{href}"><div class="ico">{icon(ico, 24)}</div>'
+                f"<h3>{title}</h3><p>{sub}</p></a>"
+            )
+        self.send(page("Главная", body + "</div>", "/"))
 
     def courses(self, q):
         course_id = q.get("course", ["START"])[0]
         course = course_by_id(course_id) or COURSES[0]
-        tabs = "".join(f'<a class="{"active" if c["id"] == course["id"] else ""}" '
-                       f'href="/learn?course={c["id"]}">{c["title"]}</a>' for c in COURSES)
+        tabs = "".join(
+            f'<a class="{"active" if c["id"] == course["id"] else ""}" '
+            f'href="/learn?course={c["id"]}">{c["title"]}</a>'
+            for c in COURSES
+        )
         p = course_progress(self.store, course["id"])
         cards = ""
         for i, item in enumerate(course["lessons"], 1):
-            done = (item["id"] if "-" in item["id"] else f"N5-{str(item['id']).zfill(2)}") in p["ids"]
-            cards += (f'<a class="card" href="/lesson/{item["id"]}" style="animation-delay:{min(i*20,300)}ms">'
-                      f'<span class="tag">{item["id"]} · {item["kind"]}</span><h3>{esc(item["title"])}</h3>'
-                      f'<p>{"Пройдено" if done else "Открыть урок"}</p></a>')
+            done = (
+                item["id"] if "-" in item["id"] else f"N5-{str(item['id']).zfill(2)}"
+            ) in p["ids"]
+            cards += (
+                f'<a class="card" href="/lesson/{item["id"]}" style="animation-delay:{min(i * 20, 300)}ms">'
+                f'<span class="tag">{item["id"]} · {item["kind"]}</span><h3>{esc(item["title"])}</h3>'
+                f"<p>{'Пройдено' if done else 'Открыть урок'}</p></a>"
+            )
         done_count, total_count = p["done"], p["total"]
         subtitle = f"{done_count} из {total_count} уроков курса {esc(course['title'])}"
-        body = (lead("Курсы японского", subtitle) +
-                f'<div class="progress"><i style="width:{100*done_count//max(total_count,1)}%"></i></div>'
-                f'<div class="tabs">{tabs}</div><div class="grid">{cards}</div>')
+        body = (
+            lead("Курсы японского", subtitle)
+            + f'<div class="progress"><i style="width:{100 * done_count // max(total_count, 1)}%"></i></div>'
+            f'<div class="tabs">{tabs}</div><div class="grid">{cards}</div>'
+        )
         self.send(page("Курсы", body, "/learn"))
 
     def lesson_page(self, lesson_id):
@@ -1578,55 +1825,77 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(page("404", lead("Урок не найден")), 404)
         nav = lesson_neighbors(lesson_id)
         course = nav["course"] if nav else COURSES[0]
-        selector = "".join(f'<option value="{l["id"]}"{" selected" if l["id"] == item["id"] else ""}>'
-                           f'{l["id"]} · {l["title"]}</option>' for l in course["lessons"])
-        prev = (f'<a class="btn ghost sm" href="/lesson/{nav["prev"]}">{icon("left")} Назад</a>'
-                if nav and nav["prev"] else '<span class="muted">Начало курса</span>')
-        nxt = (f'<a class="btn sm" href="/lesson/{nav["next"]}">Далее {icon("right")}</a>'
-               if nav and nav["next"] else '<span class="muted">Курс завершён</span>')
-        course_tabs = "".join(f'<a class="{"active" if c["id"] == course["id"] else ""}" '
-                              f'href="/learn?course={c["id"]}">{c["title"]}</a>' for c in COURSES)
+        selector = "".join(
+            f'<option value="{l["id"]}"{" selected" if l["id"] == item["id"] else ""}>'
+            f"{l['id']} · {l['title']}</option>"
+            for l in course["lessons"]
+        )
+        prev = (
+            f'<a class="btn ghost sm" href="/lesson/{nav["prev"]}">{icon("left")} Назад</a>'
+            if nav and nav["prev"]
+            else '<span class="muted">Начало курса</span>'
+        )
+        nxt = (
+            f'<a class="btn sm" href="/lesson/{nav["next"]}">Далее {icon("right")}</a>'
+            if nav and nav["next"]
+            else '<span class="muted">Курс завершён</span>'
+        )
+        course_tabs = "".join(
+            f'<a class="{"active" if c["id"] == course["id"] else ""}" '
+            f'href="/learn?course={c["id"]}">{c["title"]}</a>'
+            for c in COURSES
+        )
         quiz_items = quiz_engine.from_lesson_quiz(item["quiz"], seed=7)
         links = "".join(link(url, name) for name, url in item["links"])
         order = item.get("word_order")
         if order:
             tiles = list(order["tokens"])
             random.Random(sum(ord(c) for c in item["id"])).shuffle(tiles)
-            builder = (f'<div class="builder" data-answer="{esc(order["answer"])}"><h3>Соберите предложение</h3>'
-                       f'<div class="builder-tiles">' + "".join(
-                           f'<button type="button" data-word="{esc(t)}" onclick="buildWord(this)">{esc(t)}</button>'
-                           for t in tiles) + '</div><div class="builder-target"></div>'
-                       f'<div class="actions" style="justify-content:flex-start">'
-                       f'<button class="btn sm" onclick="checkBuilder(this)">Проверить</button>'
-                       f'<button class="btn ghost sm" onclick="resetBuilder(this)">Сбросить</button></div>'
-                       f'<p class="builder-result"></p></div>')
+            builder = (
+                f'<div class="builder" data-answer="{esc(order["answer"])}"><h3>Соберите предложение</h3>'
+                f'<div class="builder-tiles">'
+                + "".join(
+                    f'<button type="button" data-word="{esc(t)}" onclick="buildWord(this)">{esc(t)}</button>'
+                    for t in tiles
+                )
+                + '</div><div class="builder-target"></div>'
+                '<div class="actions" style="justify-content:flex-start">'
+                '<button class="btn sm" onclick="checkBuilder(this)">Проверить</button>'
+                '<button class="btn ghost sm" onclick="resetBuilder(this)">Сбросить</button></div>'
+                '<p class="builder-result"></p></div>'
+            )
         else:
             builder = ""
         from .language import analyze
+
         seen, word_rows = set(), ""
         dialogue_lines = ""
         for line in item["practice"].split("\n"):
             if not line.strip():
                 continue
-            dialogue_lines += (f'<div class="panel" style="margin:0 0 10px">{esc(line)}'
-                               f'{speak_btn(line)}<button class="trans-btn" onclick="speakSlow(this.dataset.t)" '
-                               f'data-t="{esc(line)}">медленно</button>{trans_buttons(line)}</div>')
+            dialogue_lines += (
+                f'<div class="panel" style="margin:0 0 10px">{esc(line)}'
+                f'{speak_btn(line)}<button class="trans-btn" onclick="speakSlow(this.dataset.t)" '
+                f'data-t="{esc(line)}">медленно</button>{trans_buttons(line)}</div>'
+            )
         for token in analyze(item["practice"]):
             base = token["base"]
             if base in seen or len(base) < 2:
                 continue
             seen.add(base)
-            word_rows += (f'<div class="result"><h3>{esc(token["word"])} {speak_btn(token["word"])}</h3>'
-                          f'<div class="roma">{esc(token["reading"])} · {esc(token["romaji"])}</div>'
-                          f'<p class="muted">{esc(token["pos"])}</p>{word_menu(token["word"], token["reading"], "")}</div>')
+            word_rows += (
+                f'<div class="result"><h3>{esc(token["word"])} {speak_btn(token["word"])}</h3>'
+                f'<div class="roma">{esc(token["reading"])} · {esc(token["romaji"])}</div>'
+                f'<p class="muted">{esc(token["pos"])}</p>{word_menu(token["word"], token["reading"], "")}</div>'
+            )
             if len(seen) >= 10:
                 break
         body = f"""<div class="tabs">{course_tabs}</div>
-<div class="panel" style="max-width:820px;margin:0 auto 20px"><span class="tag">{course['title']}</span>
-<h3 style="margin:4px 0 8px;font:22px Georgia,serif">Урок {nav['index']+1 if nav else 1} из {nav['total'] if nav else 1}</h3>
+<div class="panel" style="max-width:820px;margin:0 auto 20px"><span class="tag">{course["title"]}</span>
+<h3 style="margin:4px 0 8px;font:22px Georgia,serif">Урок {nav["index"] + 1 if nav else 1} из {nav["total"] if nav else 1}</h3>
 <div class="actions" style="justify-content:space-between">{prev}
 <select onchange="if(this.value)location.href='/lesson/'+this.value" style="max-width:340px">{selector}</select>{nxt}</div></div>
-<article class="lesson"><span class="tag">{item['id']} · {item['kind']}</span><h2>{esc(item['title'])}</h2>
+<article class="lesson"><span class="tag">{item["id"]} · {item["kind"]}</span><h2>{esc(item["title"])}</h2>
 <div class="tabs"><button class="tab-view active" onclick="switchView('lesson',this)">Урок</button>
 <button class="tab-view" onclick="switchView('practice',this)">Практика</button>
 <button class="tab-view" onclick="switchView('dialogue',this)">Диалог</button>
@@ -1634,42 +1903,61 @@ class Handler(BaseHTTPRequestHandler):
 <button class="tab-view" onclick="switchView('test',this)">Тест</button>
 <button class="tab-view" onclick="switchView('words',this)">Слова</button></div>
 <div class="view active" id="view-lesson">
-<h3>Цель</h3><p>{voice_text(item['goal'])}</p>
-<h3>Объяснение</h3><p>{voice_text(item['text'])}</p>
-<h3>Грамматика</h3><p>{voice_text(item['grammar'])}</p>
-<h3>Синтаксис</h3><p>{voice_text(item['syntax'])}</p>
-<h3>Произношение</h3><p class="roma">{esc(item['pronunciation'])}{speak_btn(item['pronunciation'], big=True)}</p></div>
-<div class="view" id="view-practice"><h3>Примеры</h3><div class="practice">{voice_text(item['practice'])}</div>{builder}</div>
+<h3>Цель</h3><p>{voice_text(item["goal"])}</p>
+<h3>Объяснение</h3><p>{voice_text(item["text"])}</p>
+<h3>Грамматика</h3><p>{voice_text(item["grammar"])}</p>
+<h3>Синтаксис</h3><p>{voice_text(item["syntax"])}</p>
+<h3>Произношение</h3><p class="roma">{esc(item["pronunciation"])}{speak_btn(item["pronunciation"], big=True)}</p></div>
+<div class="view" id="view-practice"><h3>Примеры</h3><div class="practice">{voice_text(item["practice"])}</div>{builder}</div>
 <div class="view" id="view-dialogue"><h3>Диалог и реплики</h3>{dialogue_lines}</div>
 <div class="view" id="view-audio"><h3>Аудиотренировка</h3>
 <p class="muted">Слушайте в обычном и замедленном темпе, повторяйте вслух. Кнопки перевода помогут проверить смысл.</p>
-<p class="roma">{esc(item['pronunciation'])}{speak_btn(item['pronunciation'], big=True)}</p>
+<p class="roma">{esc(item["pronunciation"])}{speak_btn(item["pronunciation"], big=True)}</p>
 {dialogue_lines}</div>
 <div class="view" id="view-test"><h3>Тест урока</h3>{quiz_html(quiz_items)}
 <div id="quiz-summary"></div>
-<p><button class="btn ghost sm" onclick="showQuizResult()">{icon('check')} Показать результат</button>
-<a href="/quiz?type=grammar" class="btn ghost sm">{icon('quiz')} Случайный тест</a></p></div>
+<p><button class="btn ghost sm" onclick="showQuizResult()">{icon("check")} Показать результат</button>
+<a href="/quiz?type=grammar" class="btn ghost sm">{icon("quiz")} Случайный тест</a></p></div>
 <div class="view" id="view-words"><h3>Слова урока</h3>{word_rows or '<p class="muted">Слов не найдено.</p>'}</div>
 <h3>Источники</h3><div>{links}</div>
 <h3>Мои заметки</h3>
-<form method="post" action="/lesson-note"><input type="hidden" name="id" value="{item['id']}">
-<textarea name="note" rows="3" style="width:100%" placeholder="Что запомнить из этого урока">{esc(self.store.lesson_note(item['id']))}</textarea>
-<p><button class="btn ghost sm">{icon('pen')} Сохранить заметку</button></p></form>
-<form method="post" action="/complete"><input type="hidden" name="id" value="{item['id']}">
-<p><button class="btn sm">{icon('check')} Отметить пройденным</button></p></form></article>"""
+<form method="post" action="/lesson-note"><input type="hidden" name="id" value="{item["id"]}">
+<textarea name="note" rows="3" style="width:100%" placeholder="Что запомнить из этого урока">{esc(self.store.lesson_note(item["id"]))}</textarea>
+<p><button class="btn ghost sm">{icon("pen")} Сохранить заметку</button></p></form>
+<form method="post" action="/complete"><input type="hidden" name="id" value="{item["id"]}">
+<p><button class="btn sm">{icon("check")} Отметить пройденным</button></p></form></article>"""
         self.send(page(item["title"], body, "/learn"))
 
     def search(self, q):
         tab = q.get("tab", ["words"])[0]
         text = q.get("q", [""])[0]
-        tabs = "".join(f'<a class="{"active" if t == tab else ""}" href="/search?tab={t}&q={esc(text)}">{label}</a>'
-                       for t, label in (("words", "Слова"), ("anime", "Аниме"), ("manga", "Манга"), ("facts", "Факты")))
-        actions = {"words": "/search", "anime": "/anime", "manga": "/manga", "facts": "/facts"}
-        extra = f'<input type="hidden" name="tab" value="{tab}">' if tab in {"anime", "manga", "facts"} else ""
-        body = lead("Поиск", "Слова, произведения и статьи о Японии.",
-                    f'<form class="search" action="{actions.get(tab, "/search")}"><input name="q" '
-                    f'value="{esc(text)}" placeholder="Что ищем?">{extra}'
-                    f'<button class="btn sm">{icon("search")} Найти</button></form>')
+        tabs = "".join(
+            f'<a class="{"active" if t == tab else ""}" href="/search?tab={t}&q={esc(text)}">{label}</a>'
+            for t, label in (
+                ("words", "Слова"),
+                ("anime", "Аниме"),
+                ("manga", "Манга"),
+                ("facts", "Факты"),
+            )
+        )
+        actions = {
+            "words": "/search",
+            "anime": "/anime",
+            "manga": "/manga",
+            "facts": "/facts",
+        }
+        extra = (
+            f'<input type="hidden" name="tab" value="{tab}">'
+            if tab in {"anime", "manga", "facts"}
+            else ""
+        )
+        body = lead(
+            "Поиск",
+            "Слова, произведения и статьи о Японии.",
+            f'<form class="search" action="{actions.get(tab, "/search")}"><input name="q" '
+            f'value="{esc(text)}" placeholder="Что ищем?">{extra}'
+            f'<button class="btn sm">{icon("search")} Найти</button></form>',
+        )
         body += f'<div class="tabs">{tabs}</div>'
         if text:
             if tab == "words":
@@ -1677,7 +1965,11 @@ class Handler(BaseHTTPRequestHandler):
                     jp = row.get("japanese", [{}])[0]
                     word = jp.get("word") or jp.get("reading", "?")
                     reading = jp.get("reading", "")
-                    gloss = "; ".join(m for s in row.get("senses", []) for m in s.get("english_definitions", []))
+                    gloss = "; ".join(
+                        m
+                        for s in row.get("senses", [])
+                        for m in s.get("english_definitions", [])
+                    )
                     body += f"""<div class="result"><h3>{esc(word)} <span class="muted">{esc(reading)}</span>{speak_btn(word)}</h3>
 <div class="roma">{esc(reading_romaji(reading or word))} {trans_buttons(word)}</div><p>{esc(gloss)}</p>
 {word_menu(word, reading, gloss)}</div>"""
@@ -1692,86 +1984,136 @@ class Handler(BaseHTTPRequestHandler):
     def translate_page(self, text, target):
         options = "".join(
             f'<option value="{value}"{" selected" if value == target else ""}>{label}</option>'
-            for value, label in (("", "авто"), ("ru", "русский"), ("ja", "японский"), ("en", "английский")))
-        form = (f'<form class="search trans-form" action="/translate">'
-                f'<textarea name="q" rows="3" placeholder="ありがとう / Спасибо / Thank you">{esc(text)}</textarea>'
-                f'<div class="trans-row"><select name="to" id="trans-to">{options}</select>'
-                f'<button class="btn sm">{icon("language")} Перевести</button>'
-                f'<button type="button" class="btn ghost sm" onclick="clearTranslate()">Очистить</button></div></form>')
-        body = lead("Перевод", "Длинный текст делится на предложения и переводится по частям. "
-                               "Разбор Janome показывает слова, чтения и ромадзи.", form)
+            for value, label in (
+                ("", "авто"),
+                ("ru", "русский"),
+                ("ja", "японский"),
+                ("en", "английский"),
+            )
+        )
+        form = (
+            f'<form class="search trans-form" action="/translate">'
+            f'<textarea name="q" rows="3" placeholder="ありがとう / Спасибо / Thank you">{esc(text)}</textarea>'
+            f'<div class="trans-row"><select name="to" id="trans-to">{options}</select>'
+            f'<button class="btn sm">{icon("language")} Перевести</button>'
+            f'<button type="button" class="btn ghost sm" onclick="clearTranslate()">Очистить</button></div></form>'
+        )
+        body = lead(
+            "Перевод",
+            "Длинный текст делится на предложения и переводится по частям. "
+            "Разбор Janome показывает слова, чтения и ромадзи.",
+            form,
+        )
         if text:
             source = detect_language(text)
             dest = target or ("ru" if source == "ja" else "ja")
             result = translate(text, source, dest)
-            dest_label = {"ru": "русский", "ja": "японский", "en": "английский"}.get(dest, dest)
-            payload = html.escape(json.dumps({"text": text, "result": result, "source": source,
-                                               "target": dest}, ensure_ascii=False), quote=True)
-            body += (f'<span data-translation="{payload}"></span>'
-                     f'<div class="result trans-card"><span class="tag">{source} → {esc(dest_label)}'
-                     f'{" · по частям" if len(text.encode("utf-8")) > 500 else ""}</span>'
-                     f'<div class="jp" style="font-size:20px;color:var(--muted)">{esc(text)}</div>'
-                     f'<h2 class="trans-result">{esc(result)}{speak_btn(result, big=True)}'
-                     f'<button class="trans-btn" onclick="speakSlow(this.dataset.t)" '
-                     f'data-t="{esc(result)}">медленно</button></h2>')
+            dest_label = {"ru": "русский", "ja": "японский", "en": "английский"}.get(
+                dest, dest
+            )
+            payload = html.escape(
+                json.dumps(
+                    {"text": text, "result": result, "source": source, "target": dest},
+                    ensure_ascii=False,
+                ),
+                quote=True,
+            )
+            body += (
+                f'<span data-translation="{payload}"></span>'
+                f'<div class="result trans-card"><span class="tag">{source} → {esc(dest_label)}'
+                f"{' · по частям' if len(text.encode('utf-8')) > 500 else ''}</span>"
+                f'<div class="jp" style="font-size:20px;color:var(--muted)">{esc(text)}</div>'
+                f'<h2 class="trans-result">{esc(result)}{speak_btn(result, big=True)}'
+                f'<button class="trans-btn" onclick="speakSlow(this.dataset.t)" '
+                f'data-t="{esc(result)}">медленно</button></h2>'
+            )
             if dest == "ja":
                 body += f'<div class="roma">{esc(phrase_romaji(result))}</div>'
-            body += (f'<div class="actions" style="justify-content:flex-start">'
-                     f'<button class="btn ghost sm" onclick="copyText(this.dataset.t)" '
-                     f'data-t="{esc(result)}">{icon("copy")} Копировать</button>'
-                     f'<button class="btn ghost sm" onclick="copyText(this.dataset.t)" '
-                     f'data-t="{esc(text)}">Копировать оригинал</button>'
-                     f'{trans_buttons(result)}</div>')
+            body += (
+                f'<div class="actions" style="justify-content:flex-start">'
+                f'<button class="btn ghost sm" onclick="copyText(this.dataset.t)" '
+                f'data-t="{esc(result)}">{icon("copy")} Копировать</button>'
+                f'<button class="btn ghost sm" onclick="copyText(this.dataset.t)" '
+                f'data-t="{esc(text)}">Копировать оригинал</button>'
+                f"{trans_buttons(result)}</div>"
+            )
             card_word = text if source == "ja" else result
             card_meaning = result if source == "ja" else text
-            body += (f'<form method="post" action="/card" class="actions" style="justify-content:flex-start">'
-                     f'<input type="hidden" name="word" value="{esc(card_word)}">'
-                     f'<input type="hidden" name="meaning" value="{esc(card_meaning)}">'
-                     f'<button class="btn ghost sm">{icon("plus")} Фразу в карточки</button></form>')
+            body += (
+                f'<form method="post" action="/card" class="actions" style="justify-content:flex-start">'
+                f'<input type="hidden" name="word" value="{esc(card_word)}">'
+                f'<input type="hidden" name="meaning" value="{esc(card_meaning)}">'
+                f'<button class="btn ghost sm">{icon("plus")} Фразу в карточки</button></form>'
+            )
             if source == "ja":
                 from .language import analyze
+
                 rows = analyze(text)
-                body += ('<h3>Разбор</h3><div class="word-grid">' + "".join(
-                    f'<div class="word-chip"><b>{esc(r["word"])}</b>'
-                    f'<span class="roma">{esc(r["romaji"])}</span>'
-                    f'<span class="muted">{esc(r["reading"])} · {esc(r["pos"])}</span>'
-                    f'{speak_btn(r["word"])}</div>'
-                    for r in rows[:24]) + '</div>')
-            body += '</div>'
+                body += (
+                    '<h3>Разбор</h3><div class="word-grid">'
+                    + "".join(
+                        f'<div class="word-chip"><b>{esc(r["word"])}</b>'
+                        f'<span class="roma">{esc(r["romaji"])}</span>'
+                        f'<span class="muted">{esc(r["reading"])} · {esc(r["pos"])}</span>'
+                        f"{speak_btn(r['word'])}</div>"
+                        for r in rows[:24]
+                    )
+                    + "</div>"
+                )
+            body += "</div>"
         body += '<h2 class="section">История</h2><div id="trans-history" class="history-list"></div>'
         self.send(page("Перевод", body, "/translate"))
 
     def kana_index(self):
-        body = lead("Азбуки", "Хирагана и катакана — отдельно, с произношением и рисованием.")
-        body += f"""<div class="grid"><a class="card" href="/hiragana"><div class="ico">{icon('language',24)}</div><h3>Хирагана</h3><p>Основная азбука.</p></a>
-<a class="card" href="/katakana"><div class="ico">{icon('language',24)}</div><h3>Катакана</h3><p>Заимствования и имена.</p></a>
-<a class="card" href="/draw?q=%E3%81%82"><div class="ico">{icon('pen',24)}</div><h3>Рисование азбуки</h3><p>Порядок черт и оценка.</p></a></div>"""
+        body = lead(
+            "Азбуки", "Хирагана и катакана — отдельно, с произношением и рисованием."
+        )
+        body += f"""<div class="grid"><a class="card" href="/hiragana"><div class="ico">{icon("language", 24)}</div><h3>Хирагана</h3><p>Основная азбука.</p></a>
+<a class="card" href="/katakana"><div class="ico">{icon("language", 24)}</div><h3>Катакана</h3><p>Заимствования и имена.</p></a>
+<a class="card" href="/draw?q=%E3%81%82"><div class="ico">{icon("pen", 24)}</div><h3>Рисование азбуки</h3><p>Порядок черт и оценка.</p></a></div>"""
         self.send(page("Азбуки", body, "/kana"))
 
     def kana_page(self, script):
         title = "Хирагана" if script == "hira" else "Катакана"
         body = lead(title, "Нажмите на знак, чтобы услышать произношение.")
-        for name, table in (("Базовые знаки", kana.BASIC), ("Дакутэн и хандакутэн", kana.DAKUTEN), ("Ёон", kana.YOON)):
+        for name, table in (
+            ("Базовые знаки", kana.BASIC),
+            ("Дакутэн и хандакутэн", kana.DAKUTEN),
+            ("Ёон", kana.YOON),
+        ):
             cells = ""
             for h, k, r, hint in table:
                 char = h if script == "hira" else k
                 other = k if script == "hira" else h
-                cells += (f'<div class="kana-cell" onclick="speak(\'{char}\')" title="{esc(hint)}">'
-                          f'<div class="big">{char}</div><div class="sub">{other}</div><div class="r">{r}</div></div>')
-            body += f'<h2 class="section">{name}</h2><div class="kana-grid">{cells}</div>'
+                cells += (
+                    f'<div class="kana-cell" onclick="speak(\'{char}\')" title="{esc(hint)}">'
+                    f'<div class="big">{char}</div><div class="sub">{other}</div><div class="r">{r}</div></div>'
+                )
+            body += (
+                f'<h2 class="section">{name}</h2><div class="kana-grid">{cells}</div>'
+            )
         other = "/katakana" if script == "hira" else "/hiragana"
-        body += (f'<div class="actions"><a class="btn ghost" href="{other}">Другая азбука</a>'
-                 f'<a class="btn ghost" href="/draw?q={"あ" if script == "hira" else "ア"}">Рисовать</a>'
-                 f'<a class="btn" href="/quiz?type=audio">Аудио-тест</a></div>')
-        self.send(page(title, body, f"/{('hiragana' if script == 'hira' else 'katakana')}"))
+        body += (
+            f'<div class="actions"><a class="btn ghost" href="{other}">Другая азбука</a>'
+            f'<a class="btn ghost" href="/draw?q={"あ" if script == "hira" else "ア"}">Рисовать</a>'
+            f'<a class="btn" href="/quiz?type=audio">Аудио-тест</a></div>'
+        )
+        self.send(
+            page(title, body, f"/{('hiragana' if script == 'hira' else 'katakana')}")
+        )
 
     def kanji(self, character):
-        body = lead("Кандзи", "Значения, чтения и порядок черт.", search_form("/kanji", character, "学"))
+        body = lead(
+            "Кандзи",
+            "Значения, чтения и порядок черт.",
+            search_form("/kanji", character, "学"),
+        )
         if character:
             if len(character) != 1 or not ("一" <= character <= "龯"):
                 raise ValueError("Введите один иероглиф")
             info = kanji_info(character)
-            on = ", ".join(info.get("on_readings", [])); kun = ", ".join(info.get("kun_readings", []))
+            on = ", ".join(info.get("on_readings", []))
+            kun = ", ".join(info.get("kun_readings", []))
             path = save_svg(character, self.store.path.parent / f"{character}.svg")
             try:
                 strokes = kanji_strokes(character)
@@ -1780,15 +2122,24 @@ class Handler(BaseHTTPRequestHandler):
             except ApiError:
                 guide, count = "", "—"
             body += f"""<div class="result" style="text-align:center"><div class="jp" style="font-size:56px">{character}{speak_btn(character)}</div>
-<div class="roma">{esc(reading_romaji(on + ' ' + kun))} {trans_buttons(character)}</div>
-<p>{esc(', '.join(info.get('meanings', [])))}</p>
-<p class="muted">Он: {esc(on)} · Кун: {esc(kun)} · JLPT: {esc(info.get('jlpt', '—'))} · черт: {count}</p>
+<div class="roma">{esc(reading_romaji(on + " " + kun))} {trans_buttons(character)}</div>
+<p>{esc(", ".join(info.get("meanings", [])))}</p>
+<p class="muted">Он: {esc(on)} · Кун: {esc(kun)} · JLPT: {esc(info.get("jlpt", "—"))} · черт: {count}</p>
 {guide}<p><a class="btn ghost sm" href="/draw?q={esc(character)}">Потренироваться в письме</a></p>
 <p class="muted">SVG сохранён: {esc(path)}</p></div>"""
         self.send(page("Кандзи", body, "/kanji"))
 
     def write_page(self, q):
-        samples = ["日本", "学校", "学生", "日本語", "こんにちは", "ありがとう", "東京", "私は学生です"]
+        samples = [
+            "日本",
+            "学校",
+            "学生",
+            "日本語",
+            "こんにちは",
+            "ありがとう",
+            "東京",
+            "私は学生です",
+        ]
         text = " ".join((q.get("q", [""])[0] or "日本語").split())[:24]
         chars = [c for c in text if not c.isspace()]
         limited = len(chars) > 10
@@ -1799,49 +2150,75 @@ class Handler(BaseHTTPRequestHandler):
                 svg = kanji_strokes(char)
             except (ApiError, OSError):
                 svg = ""
-            guide = (f'<div class="draw-guide">{svg}</div>' if svg
-                     else '<div class="draw-guide"><p class="muted small">нет образца</p></div>')
-            blocks += (f'<div class="draw-block" data-char="{esc(char)}">'
-                       f'<div class="draw-wrap">{guide}<canvas class="user-canvas"></canvas></div>'
-                       f'<div class="write-char-label">{esc(char)}</div>'
-                       f'<p class="write-char-result muted">—</p></div>')
+            guide = (
+                f'<div class="draw-guide">{svg}</div>'
+                if svg
+                else '<div class="draw-guide"><p class="muted small">нет образца</p></div>'
+            )
+            blocks += (
+                f'<div class="draw-block" data-char="{esc(char)}">'
+                f'<div class="draw-wrap">{guide}<canvas class="user-canvas"></canvas></div>'
+                f'<div class="write-char-label">{esc(char)}</div>'
+                f'<p class="write-char-result muted">—</p></div>'
+            )
         chips = "".join(
             f'<a class="{"active" if sample == text else ""}" href="/write?q={quote(sample)}">'
-            f'{esc(sample)}</a>' for sample in samples)
-        body = lead("Слова и фразы",
-                    "Пишите слово по знакам: у каждого свой образец и оценка, в конце — общий результат.",
-                    search_form("/write", text, "日本 / こんにちは"))
+            f"{esc(sample)}</a>"
+            for sample in samples
+        )
+        body = lead(
+            "Слова и фразы",
+            "Пишите слово по знакам: у каждого свой образец и оценка, в конце — общий результат.",
+            search_form("/write", text, "日本 / こんにちは"),
+        )
         body += f'<div class="chips">{chips}</div>'
         if limited:
             body += '<p class="muted small" style="text-align:center">Показаны первые 10 знаков.</p>'
-        body += (f'<div class="write-grid" id="write-grid" data-text="{esc(text)}">{blocks}</div>'
-                 '<div class="actions" style="margin-top:16px">'
-                 '<button class="btn sm" onclick="checkWriting()">Проверить всё</button>'
-                 '<button class="btn ghost sm" onclick="clearWriting()">Очистить</button>'
-                 f'<a class="btn ghost sm" href="/draw?q={quote(chars[0] if chars else "学")}">Один знак</a></div>'
-                 '<div class="write-total" id="write-total">'
-                 '<p class="muted">Нарисуйте знаки и нажмите «Проверить всё».</p></div>')
+        body += (
+            f'<div class="write-grid" id="write-grid" data-text="{esc(text)}">{blocks}</div>'
+            '<div class="actions" style="margin-top:16px">'
+            '<button class="btn sm" onclick="checkWriting()">Проверить всё</button>'
+            '<button class="btn ghost sm" onclick="clearWriting()">Очистить</button>'
+            f'<a class="btn ghost sm" href="/draw?q={quote(chars[0] if chars else "学")}">Один знак</a></div>'
+            '<div class="write-total" id="write-total">'
+            '<p class="muted">Нарисуйте знаки и нажмите «Проверить всё».</p></div>'
+        )
         self.send(page("Слова и фразы", body, "/write"))
 
     def draw(self, character):
         chips = ""
-        for group, chars in (("хирагана", DRAW_SAMPLES[:10]), ("катакана", DRAW_SAMPLES[10:20]), ("кандзи", DRAW_SAMPLES[20:])):
-            items = "".join(f'<a href="/draw?q={c}"{" class=active" if c == character else ""}>{c}</a>' for c in chars)
+        for group, chars in (
+            ("хирагана", DRAW_SAMPLES[:10]),
+            ("катакана", DRAW_SAMPLES[10:20]),
+            ("кандзи", DRAW_SAMPLES[20:]),
+        ):
+            items = "".join(
+                f'<a href="/draw?q={c}"{" class=active" if c == character else ""}>{c}</a>'
+                for c in chars
+            )
             chips += f'<div class="chips"><span class="tag">{group}</span>{items}</div>'
-        body = lead("Письмо", "Обведите знак, сравните с образцом и получите процент схожести.",
-                    search_form("/draw", character, "学 / あ / ア"))
+        body = lead(
+            "Письмо",
+            "Обведите знак, сравните с образцом и получите процент схожести.",
+            search_form("/draw", character, "学 / あ / ア"),
+        )
         body += chips
         if character:
-            if len(character) != 1 or not ("一" <= character <= "龯" or
-                                           "\u3041" <= character <= "\u3096" or
-                                           "\u30a1" <= character <= "\u30fa"):
+            if len(character) != 1 or not (
+                "一" <= character <= "龯"
+                or "\u3041" <= character <= "\u3096"
+                or "\u30a1" <= character <= "\u30fa"
+            ):
                 raise ValueError("Введите один кандзи, кану или катакану")
             strokes = kanji_strokes(character)
-            link_info = (f'<a href="/kanji?q={esc(character)}"><button class="btn ghost sm">О знаке</button></a>'
-                         if "一" <= character <= "龯" else "")
+            link_info = (
+                f'<a href="/kanji?q={esc(character)}"><button class="btn ghost sm">О знаке</button></a>'
+                if "一" <= character <= "龯"
+                else ""
+            )
             body += f"""<div class="draw-wrap"><div class="draw-guide">{strokes}</div>
 <canvas id="user-canvas"></canvas><canvas id="diff-canvas" style="display:none"></canvas></div>
-<div class="actions"><button class="btn sm" id="draw-check">{icon('check')} Проверить</button>
+<div class="actions"><button class="btn sm" id="draw-check">{icon("check")} Проверить</button>
 <button class="btn ghost sm" onclick="animateStrokes()">Порядок черт</button>
 <button class="btn ghost sm" onclick="toggleCompare()">Сравнить</button>
 <button class="btn ghost sm" onclick="toggleDiff()">Разница</button>
@@ -1849,68 +2226,110 @@ class Handler(BaseHTTPRequestHandler):
 <button class="btn ghost sm" id="draw-toggle">Образец</button>{link_info}<a class="btn ghost sm" href="/write?q={quote(character)}">Слово или фраза</a></div>
 <p class="muted" id="stroke-status" style="text-align:center"></p>
 <div class="draw-score" id="draw-result"></div>
-<p class="muted" style="text-align:center">Черт: {strokes.count('<path')} · было нарисовано: {len([c for c in character if c])} символ · KanjiVG</p>"""
+<p class="muted" style="text-align:center">Черт: {strokes.count("<path")} · было нарисовано: {len([c for c in character if c])} символ · KanjiVG</p>"""
         self.send(page("Письмо", body, "/draw"))
 
     def exam_page(self, questions: list[dict] | None = None):
         if not questions:
-            levels = "".join(f'<option value="{lv}">{lv}</option>' for lv in ["MIXED", *exam_engine.LEVELS])
-            body = lead("Экзамен JLPT", "Демо-тест N5–N1: 20 вопросов, таймер, оценка и разбор слабых мест.")
-            body += (f'<div class="panel" style="max-width:520px;margin:auto"><form method="post" action="/exam/start">'
-                     f'<p><select name="level">{levels}</select></p>'
-                     f'<p><input name="count" type="number" min="5" max="40" value="20"></p>'
-                     f'<p class="muted">Вопросы перемешаны по уровням и навыкам. Время: 1 минута на 2 вопроса.</p>'
-                     f'<p><button class="btn">{icon("quiz")} Начать экзамен</button></p></form></div>')
+            levels = "".join(
+                f'<option value="{lv}">{lv}</option>'
+                for lv in ["MIXED", *exam_engine.LEVELS]
+            )
+            body = lead(
+                "Экзамен JLPT",
+                "Демо-тест N5–N1: 20 вопросов, таймер, оценка и разбор слабых мест.",
+            )
+            body += (
+                f'<div class="panel" style="max-width:520px;margin:auto"><form method="post" action="/exam/start">'
+                f'<p><select name="level">{levels}</select></p>'
+                f'<p><input name="count" type="number" min="5" max="40" value="20"></p>'
+                f'<p class="muted">Вопросы перемешаны по уровням и навыкам. Время: 1 минута на 2 вопроса.</p>'
+                f'<p><button class="btn">{icon("quiz")} Начать экзамен</button></p></form></div>'
+            )
             return self.send(page("Экзамен", body, "/exam"))
         seconds = max(len(questions) * 30, 60)
         embedded = html.escape(json.dumps(questions, ensure_ascii=False), quote=True)
-        body = lead("Экзамен JLPT", f"{len(questions)} вопросов · {seconds // 60} минут")
+        body = lead(
+            "Экзамен JLPT", f"{len(questions)} вопросов · {seconds // 60} минут"
+        )
         body += f'<div class="exam-timer" id="exam-timer">{seconds // 60}:00</div>'
-        body += (f'<form id="exam-form" method="post" action="/exam/submit" style="max-width:780px;margin:auto">'
-                 f'<input type="hidden" name="questions" value="{embedded}">')
+        body += (
+            f'<form id="exam-form" method="post" action="/exam/submit" style="max-width:780px;margin:auto">'
+            f'<input type="hidden" name="questions" value="{embedded}">'
+        )
         for item in questions:
-            opts = "".join(f'<label><input type="radio" name="q{item["number"]}" value="{esc(o)}"><span>{esc(o)}</span></label>'
-                           for o in item["options"])
+            opts = "".join(
+                f'<label><input type="radio" name="q{item["number"]}" value="{esc(o)}"><span>{esc(o)}</span></label>'
+                for o in item["options"]
+            )
             speak = speak_btn(item["speak"]) if item["speak"] else ""
-            body += (f'<div class="quiz-q"><span class="tag">{item["number"]} · {item["level"]} · '
-                     f'{exam_engine.SKILLS[item["skill"]]}</span>{speak}'
-                     f'<p style="font-size:17px;margin:6px 0 0">{esc(item["prompt"])}</p>'
-                     f'<div class="opts">{opts}</div></div>')
+            body += (
+                f'<div class="quiz-q"><span class="tag">{item["number"]} · {item["level"]} · '
+                f"{exam_engine.SKILLS[item['skill']]}</span>{speak}"
+                f'<p style="font-size:17px;margin:6px 0 0">{esc(item["prompt"])}</p>'
+                f'<div class="opts">{opts}</div></div>'
+            )
         body += '<p style="text-align:center"><button class="btn">Завершить и увидеть результат</button></p></form>'
-        body += f'<script>startExamTimer({seconds})</script>'
+        body += f"<script>startExamTimer({seconds})</script>"
         self.send(page("Экзамен", body, "/exam"))
 
     def exam_result(self, result: dict):
-        body = lead("Результат экзамена", f"Оценка {result['grade']} · ориентировочный уровень {result['estimate']}")
-        body += (f'<div class="panel" style="max-width:780px;margin:0 auto"><div style="text-align:center">'
-                 f'<div style="font:52px Georgia,serif;color:var(--accent)">{result["percent"]}%</div>'
-                 f'<p class="muted">{result["correct"]} из {result["total"]}</p></div>'
-                 f'<div class="progress"><i style="width:{result["percent"]}%"></i></div>')
+        body = lead(
+            "Результат экзамена",
+            f"Оценка {result['grade']} · ориентировочный уровень {result['estimate']}",
+        )
+        body += (
+            f'<div class="panel" style="max-width:780px;margin:0 auto"><div style="text-align:center">'
+            f'<div style="font:52px Georgia,serif;color:var(--accent)">{result["percent"]}%</div>'
+            f'<p class="muted">{result["correct"]} из {result["total"]}</p></div>'
+            f'<div class="progress"><i style="width:{result["percent"]}%"></i></div>'
+        )
         body += '<h3>По навыкам</h3><div class="meta">'
         for skill, pct in result["accuracy"].items():
-            body += f'<div><b>{exam_engine.SKILLS[skill]}</b>{pct}%</div>'
+            body += f"<div><b>{exam_engine.SKILLS[skill]}</b>{pct}%</div>"
         body += '</div><h3>По уровням</h3><div class="meta">'
         for level, pct in result["levels"].items():
-            body += f'<div><b>{level}</b>{str(pct) + "%" if pct is not None else "—"}</div>'
-        body += '</div>'
-        body += ('<h3>Сильные стороны</h3><p>' +
-                 ", ".join(exam_engine.SKILLS[s] for s, _ in result["strongest"]) + '</p>')
-        body += ('<h3>Слабые стороны</h3><p>' +
-                 ", ".join(exam_engine.SKILLS[s] for s, _ in result["weakest"]) + '</p>')
-        body += '<h3>Что подучить</h3><ul>' + "".join(f'<li>{esc(t)}</li>' for t in result["recommendations"]) + '</ul>'
+            body += (
+                f"<div><b>{level}</b>{str(pct) + '%' if pct is not None else '—'}</div>"
+            )
+        body += "</div>"
+        body += (
+            "<h3>Сильные стороны</h3><p>"
+            + ", ".join(exam_engine.SKILLS[s] for s, _ in result["strongest"])
+            + "</p>"
+        )
+        body += (
+            "<h3>Слабые стороны</h3><p>"
+            + ", ".join(exam_engine.SKILLS[s] for s, _ in result["weakest"])
+            + "</p>"
+        )
+        body += (
+            "<h3>Что подучить</h3><ul>"
+            + "".join(f"<li>{esc(t)}</li>" for t in result["recommendations"])
+            + "</ul>"
+        )
         body += '<p><a class="btn ghost" href="/learn">Перейти к урокам</a> <a class="btn ghost" href="/cards">Карточки</a></p></div>'
         body += '<h2 class="section">Разбор ответов</h2>'
         for item in result["details"]:
             if not item["ok"]:
-                self.store.add_mistake(item["prompt"], item["answer"], item["chosen"], "exam")
+                self.store.add_mistake(
+                    item["prompt"], item["answer"], item["chosen"], "exam"
+                )
             speak = speak_btn(item["speak"]) if item["speak"] else ""
-            body += (f'<div class="result"><span class="tag">{item["number"]} · {item["level"]} · '
-                     f'{"верно" if item["ok"] else "ошибка"}</span><p>{esc(item["prompt"])} {speak}</p>'
-                     f'<p>Ваш ответ: <b>{esc(item["chosen"] or "—")}</b> · Верно: <b>{esc(item["answer"])}</b>'
-                     f'{speak_btn(item["answer"])}</p><p class="muted">{esc(item["explain"])}</p></div>')
-        self.send(page("Результат экзамена", body +
-                       f'<script>saveExamResult({result["percent"]},\'{result["grade"]}\',\'{result["estimate"]}\')</script>',
-                       "/exam"))
+            body += (
+                f'<div class="result"><span class="tag">{item["number"]} · {item["level"]} · '
+                f"{'верно' if item['ok'] else 'ошибка'}</span><p>{esc(item['prompt'])} {speak}</p>"
+                f"<p>Ваш ответ: <b>{esc(item['chosen'] or '—')}</b> · Верно: <b>{esc(item['answer'])}</b>"
+                f'{speak_btn(item["answer"])}</p><p class="muted">{esc(item["explain"])}</p></div>'
+            )
+        self.send(
+            page(
+                "Результат экзамена",
+                body
+                + f"<script>saveExamResult({result['percent']},'{result['grade']}','{result['estimate']}')</script>",
+                "/exam",
+            )
+        )
 
     def quiz_page(self, q):
         kind = q.get("type", ["mixed"])[0]
@@ -1925,34 +2344,56 @@ class Handler(BaseHTTPRequestHandler):
             count = 10
         seed_raw = q.get("seed", [""])[0]
         seed = int(seed_raw) if seed_raw.isdigit() else random.randrange(10**9)
-        types = "".join(f'<option value="{t}"{" selected" if t == kind else ""}>{t}</option>' for t in quiz_engine.TYPES)
-        modes = "".join(f'<option value="{m}"{" selected" if m == mode else ""}>{label}</option>'
-                        for m, label in (("choice", "выбор ответа"), ("recall", "ввод ответа")))
-        form = (f'<form class="search" action="/quiz"><select name="type">{types}</select>'
-                f'<select name="mode">{modes}</select><input name="count" type="number" min="1" max="30" '
-                f'value="{count}" style="max-width:80px"><button class="btn sm">Новый тест</button></form>')
-        body = lead("Тесты", "Кана, слова, частицы, грамматика, кандзи, фонетика, предложения и аудио.", form)
+        types = "".join(
+            f'<option value="{t}"{" selected" if t == kind else ""}>{t}</option>'
+            for t in quiz_engine.TYPES
+        )
+        modes = "".join(
+            f'<option value="{m}"{" selected" if m == mode else ""}>{label}</option>'
+            for m, label in (("choice", "выбор ответа"), ("recall", "ввод ответа"))
+        )
+        form = (
+            f'<form class="search" action="/quiz"><select name="type">{types}</select>'
+            f'<select name="mode">{modes}</select><input name="count" type="number" min="1" max="30" '
+            f'value="{count}" style="max-width:80px"><button class="btn sm">Новый тест</button></form>'
+        )
+        body = lead(
+            "Тесты",
+            "Кана, слова, частицы, грамматика, кандзи, фонетика, предложения и аудио.",
+            form,
+        )
         questions = quiz_engine.generate(kind, count, seed, mode=mode)
         body += quiz_html(questions)
-        body += (f'<div class="actions"><button class="btn ghost" onclick="showQuizResult()">'
-                 f'{icon("chart")} Результат</button><a class="btn ghost" href="/quiz?type={kind}&mode={mode}&count={count}&seed={seed}">'
-                 f'{icon("refresh")} Повторить</a></div><div style="max-width:780px;margin:20px auto" id="quiz-summary"></div>')
+        body += (
+            f'<div class="actions"><button class="btn ghost" onclick="showQuizResult()">'
+            f'{icon("chart")} Результат</button><a class="btn ghost" href="/quiz?type={kind}&mode={mode}&count={count}&seed={seed}">'
+            f'{icon("refresh")} Повторить</a></div><div style="max-width:780px;margin:20px auto" id="quiz-summary"></div>'
+        )
         self.send(page("Тесты", body, "/quiz"))
 
     # --- OCR ------------------------------------------------------------------
 
     def ocr_page(self, error=""):
-        body = lead("Распознавание текста", "Загрузите изображения — OCR найдёт японский текст, переведёт и разберёт слова.")
-        body += (f'<form class="search" action="/ocr" method="post" enctype="multipart/form-data">'
-                 f'<input type="file" name="image" accept="image/*" multiple required>'
-                 f'<select name="lang"><option value="jpn">японский</option>'
-                 f'<option value="jpn+eng">японский + английский</option><option value="eng">английский</option></select>'
-                 f'<button class="btn sm">{icon("ocr")} Распознать</button></form>')
-        body += ('<div class="ocr-drop" id="ocr-drop" onclick="document.querySelector(\'input[type=file]\').click()" '
-                 'style="margin-top:18px">Перетащите сюда изображения или нажмите для выбора</div>')
-        body += ('<p class="muted" style="text-align:center">Или укажите URL изображения: '
-                 '<form class="search" action="/ocr" method="post"><input name="url" placeholder="https://…">'
-                 '<button class="btn ghost sm">Загрузить</button></form></p>')
+        body = lead(
+            "Распознавание текста",
+            "Загрузите изображения — OCR найдёт японский текст, переведёт и разберёт слова.",
+        )
+        body += (
+            f'<form class="search" action="/ocr" method="post" enctype="multipart/form-data">'
+            f'<input type="file" name="image" accept="image/*" multiple required>'
+            f'<select name="lang"><option value="jpn">японский</option>'
+            f'<option value="jpn+eng">японский + английский</option><option value="eng">английский</option></select>'
+            f'<button class="btn sm">{icon("ocr")} Распознать</button></form>'
+        )
+        body += (
+            '<div class="ocr-drop" id="ocr-drop" onclick="document.querySelector(\'input[type=file]\').click()" '
+            'style="margin-top:18px">Перетащите сюда изображения или нажмите для выбора</div>'
+        )
+        body += (
+            '<p class="muted" style="text-align:center">Или укажите URL изображения: '
+            '<form class="search" action="/ocr" method="post"><input name="url" placeholder="https://…">'
+            '<button class="btn ghost sm">Загрузить</button></form></p>'
+        )
         if error:
             body += f'<p style="text-align:center;color:var(--accent)">{esc(error)}</p>'
         self.send(page("OCR", body, "/ocr", ocr=True))
@@ -1962,7 +2403,9 @@ class Handler(BaseHTTPRequestHandler):
         images: list[str] = []
         lang = "jpn"
         if "multipart/form-data" in content_type:
-            boundary = content_type.split("boundary=", 1)[-1].strip().strip('"').encode()
+            boundary = (
+                content_type.split("boundary=", 1)[-1].strip().strip('"').encode()
+            )
             for part in body.split(b"--" + boundary):
                 if b"\r\n\r\n" not in part:
                     continue
@@ -1972,8 +2415,12 @@ class Handler(BaseHTTPRequestHandler):
                     lang = content.decode("utf-8", "replace").strip() or "jpn"
                 if b'name="image"' not in head or not content:
                     continue
-                mime = "image/png" if content[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
-                images.append("data:" + mime + ";base64," + base64.b64encode(content).decode())
+                mime = (
+                    "image/png" if content[:8] == b"\x89PNG\r\n\x1a\n" else "image/jpeg"
+                )
+                images.append(
+                    "data:" + mime + ";base64," + base64.b64encode(content).decode()
+                )
         else:
             data = parse_qs(body.decode("utf-8", "replace"))
             url = data.get("url", [""])[0]
@@ -1986,18 +2433,26 @@ class Handler(BaseHTTPRequestHandler):
         cards = ""
         for i, src in enumerate(images, 1):
             cards += f"""<div class="panel" style="margin:16px 0"><img id="ocr-image-{i}" class="ocr-preview" src="{esc(src)}" alt="">
-<div class="actions" style="justify-content:flex-start"><button class="btn sm" onclick="runOCR('{esc(lang)}',{i})">{icon('ocr')} Распознать</button></div>
+<div class="actions" style="justify-content:flex-start"><button class="btn sm" onclick="runOCR('{esc(lang)}',{i})">{icon("ocr")} Распознать</button></div>
 <div id="ocr-result-{i}"></div><form method="post" action="/learn-text" style="margin-top:10px">
-<input type="hidden" name="text" id="ocr-vocab-{i}"><button class="btn ghost sm">{icon('plus')} Разобрать слова</button></form></div>"""
-        body = lead("Распознавание текста", "Текст → перевод, ромадзи и слова для карточек.") + \
-            f'<div id="ocr-gallery">{cards}</div><p class="muted" style="text-align:center">Модель загружается с CDN при первом запуске.</p>'
+<input type="hidden" name="text" id="ocr-vocab-{i}"><button class="btn ghost sm">{icon("plus")} Разобрать слова</button></form></div>"""
+        body = (
+            lead(
+                "Распознавание текста", "Текст → перевод, ромадзи и слова для карточек."
+            )
+            + f'<div id="ocr-gallery">{cards}</div><p class="muted" style="text-align:center">Модель загружается с CDN при первом запуске.</p>'
+        )
         self.send(page("OCR", body, "/ocr", ocr=True))
 
     def image(self, url):
         if not is_allowed_image_url(url):
             raise ValueError("URL изображения не разрешён")
-        self.send(cached_image(url), 200, "image/jpeg",
-                  {"Cache-Control": "public, max-age=604800"})
+        self.send(
+            cached_image(url),
+            200,
+            "image/jpeg",
+            {"Cache-Control": "public, max-age=604800"},
+        )
 
     # --- media ----------------------------------------------------------------
 
@@ -2009,75 +2464,134 @@ class Handler(BaseHTTPRequestHandler):
         sort = q.get("sort", [""])[0] or None
         title = "Аниме" if kind == "anime" else "Манга"
         genre_opts = '<option value="">любой жанр</option>' + "".join(
-            f'<option value="{g}"{" selected" if g == genre else ""}>{g}</option>' for g in GENRES)
+            f'<option value="{g}"{" selected" if g == genre else ""}>{g}</option>'
+            for g in GENRES
+        )
         status_opts = '<option value="">любой статус</option>' + "".join(
             f'<option value="{s}"{" selected" if s == status else ""}>{s}</option>'
-            for s in ("FINISHED", "RELEASING", "NOT_YET_RELEASED"))
+            for s in ("FINISHED", "RELEASING", "NOT_YET_RELEASED")
+        )
         sort_opts = '<option value="">по релевантности</option>' + "".join(
             f'<option value="{s}"{" selected" if s == sort else ""}>{label}</option>'
-            for s, label in (("SCORE_DESC", "по оценке"), ("POPULARITY_DESC", "по популярности"),
-                             ("START_DATE_DESC", "по дате")))
-        form = (f'<form class="search" action="/{kind}"><input name="q" value="{esc(query)}" placeholder="название">'
-                f'<select name="genre">{genre_opts}</select><select name="year">'
-                f'<option value="">любой год</option>' + "".join(
-                    f'<option value="{y}"{" selected" if str(y) == year else ""}>{y}</option>'
-                    for y in range(2026, 1989, -1)) + f'</select><select name="status">{status_opts}</select>'
-                f'<select name="sort">{sort_opts}</select><button class="btn sm">{icon("search")} Найти</button></form>')
-        body = lead(title, "AniList → Tenrai → Jikan с фильтрами и автопереключением.", form)
+            for s, label in (
+                ("SCORE_DESC", "по оценке"),
+                ("POPULARITY_DESC", "по популярности"),
+                ("START_DATE_DESC", "по дате"),
+            )
+        )
+        form = (
+            f'<form class="search" action="/{kind}"><input name="q" value="{esc(query)}" placeholder="название">'
+            f'<select name="genre">{genre_opts}</select><select name="year">'
+            f'<option value="">любой год</option>'
+            + "".join(
+                f'<option value="{y}"{" selected" if str(y) == year else ""}>{y}</option>'
+                for y in range(2026, 1989, -1)
+            )
+            + f'</select><select name="status">{status_opts}</select>'
+            f'<select name="sort">{sort_opts}</select><button class="btn sm">{icon("search")} Найти</button></form>'
+        )
+        body = lead(
+            title, "AniList → Tenrai → Jikan с фильтрами и автопереключением.", form
+        )
         if any((query, genre, year, status)):
-            body += '<div class="chips">' + "".join(
-                f'<span class="tag">фильтр: {esc(v)}</span>' for v in (query, genre, year, status) if v) + '</div>'
+            body += (
+                '<div class="chips">'
+                + "".join(
+                    f'<span class="tag">фильтр: {esc(v)}</span>'
+                    for v in (query, genre, year, status)
+                    if v
+                )
+                + "</div>"
+            )
         if query or genre or year or status:
-            rows = search_media(query or " ", kind, 9, genre, int(year) if year else None, status, sort)
+            rows = search_media(
+                query or " ", kind, 9, genre, int(year) if year else None, status, sort
+            )
             for row in rows:
-                img = f'<img class="media-img" src="{esc(row["image"])}" alt="" loading="lazy">' if row.get("image") else ""
-                detail = (f'<a class="btn ghost sm" href="/title?kind={kind}&id={row["anilist_id"]}">'
-                          f'{icon("info")} Подробнее</a>' if row.get("anilist_id") else "")
-                body += f"""<div class="result">{img}<h3>{esc(row.get('title', '—'))} {trans_buttons(row.get('title_japanese') or row.get('title', ''))}</h3>
-<p class="muted">{esc(row.get('title_japanese') or '')}{speak_btn(row.get('title_japanese')) if row.get('title_japanese') else ''}</p>
-<p>{esc(row.get('type') or '—')} · {esc(row.get('status') or '—')} · {icon('star',13)} {row.get('score') or '—'} · {row.get('year') or '—'}</p>
-<p class="muted">{esc(', '.join(g['name'] for g in row.get('genres', [])))}</p>
-<p>{esc((row.get('synopsis') or '')[:320])}</p><div class="actions" style="justify-content:flex-start">{detail}{link(row.get('url', '#'), 'Каталог')}</div></div>"""
+                img = (
+                    f'<img class="media-img" src="{esc(row["image"])}" alt="" loading="lazy">'
+                    if row.get("image")
+                    else ""
+                )
+                detail = (
+                    f'<a class="btn ghost sm" href="/title?kind={kind}&id={row["anilist_id"]}">'
+                    f"{icon('info')} Подробнее</a>"
+                    if row.get("anilist_id")
+                    else ""
+                )
+                body += f"""<div class="result">{img}<h3>{esc(row.get("title", "—"))} {trans_buttons(row.get("title_japanese") or row.get("title", ""))}</h3>
+<p class="muted">{esc(row.get("title_japanese") or "")}{speak_btn(row.get("title_japanese")) if row.get("title_japanese") else ""}</p>
+<p>{esc(row.get("type") or "—")} · {esc(row.get("status") or "—")} · {icon("star", 13)} {row.get("score") or "—"} · {row.get("year") or "—"}</p>
+<p class="muted">{esc(", ".join(g["name"] for g in row.get("genres", [])))}</p>
+<p>{esc((row.get("synopsis") or "")[:320])}</p><div class="actions" style="justify-content:flex-start">{detail}{link(row.get("url", "#"), "Каталог")}</div></div>"""
             if not rows:
-                body += '<p class="muted" style="text-align:center">Ничего не найдено.</p>'
+                body += (
+                    '<p class="muted" style="text-align:center">Ничего не найдено.</p>'
+                )
         self.send(page(title, body, f"/{kind}"))
 
     def title_detail(self, kind, media_id):
         if kind not in {"anime", "manga"} or not media_id.isdigit():
             raise ValueError("Некорректное произведение")
         row = anilist_detail(int(media_id), kind)
-        img = f'<img class="detail-cover" src="{esc(row["image"])}" alt="">' if row.get("image") else ""
+        img = (
+            f'<img class="detail-cover" src="{esc(row["image"])}" alt="">'
+            if row.get("image")
+            else ""
+        )
         count = row.get("episodes") if kind == "anime" else row.get("chapters")
         unit = "серий" if kind == "anime" else "глав"
-        meta = f"""<div class="meta"><div><b>Оценка</b>{row.get('score') or '—'}</div>
-<div><b>Средняя</b>{row.get('mean_score') or '—'}</div><div><b>Формат</b>{esc(row.get('type') or '—')}</div>
-<div><b>Статус</b>{esc(row.get('status') or '—')}</div><div><b>{unit}</b>{count or '—'}</div>
-<div><b>Год</b>{row.get('year') or '—'}</div><div><b>Популярность</b>{row.get('popularity') or '—'}</div>
-<div><b>Студии</b>{esc(', '.join(row.get('studios', [])) or '—')}</div></div>"""
-        official = "".join(f'<a class="btn ghost sm" href="{esc(l["url"])}" target="_blank" rel="noreferrer">'
-                           f'{esc(l["site"])} {icon("external",12)}</a>'
-                           for l in row.get("links", []) if l.get("url"))
-        trailer = (f'<iframe class="trailer" src="{esc(row["trailer"])}" allowfullscreen></iframe>'
-                   if row.get("trailer") else "")
-        relations = "".join(f'<a href="/title?kind={kind}&id={r["id"]}">{esc(r["title"])}</a> · '
-                            for r in row.get("relations", []) if r.get("id")) or "—"
-        actions = (f'<a class="btn sm" href="/vocab?kind={kind}&id={media_id}">{icon("book")} Учить слова</a> '
-                   + f'<a class="btn ghost sm" href="/studio?q={quote(row["title"])}">{icon("sparkle")} Собрать сайт</a> '
-                   + (f'<a class="btn ghost sm" href="/reader?q={esc(row["title"])}">{icon("reader")} Читать</a> '
-                      if kind == "manga" else "")
-                   + (f'<a class="btn ghost sm" href="/download?url={esc(row["image"])}&name=cover.jpg">'
-                      f'{icon("download")} Обложку</a>' if row.get("image") else "")
-                   + link(row.get("url", "#"), "AniList")
-                   + f'<button class="btn ghost sm" onclick="toggleFav(\'/title?kind={kind}&id={media_id}\',\'{esc(row["title"])}\')">'
-                     f'{icon("star")} В избранное</button><span id="fav-status" class="muted"></span>')
+        meta = f"""<div class="meta"><div><b>Оценка</b>{row.get("score") or "—"}</div>
+<div><b>Средняя</b>{row.get("mean_score") or "—"}</div><div><b>Формат</b>{esc(row.get("type") or "—")}</div>
+<div><b>Статус</b>{esc(row.get("status") or "—")}</div><div><b>{unit}</b>{count or "—"}</div>
+<div><b>Год</b>{row.get("year") or "—"}</div><div><b>Популярность</b>{row.get("popularity") or "—"}</div>
+<div><b>Студии</b>{esc(", ".join(row.get("studios", [])) or "—")}</div></div>"""
+        official = "".join(
+            f'<a class="btn ghost sm" href="{esc(l["url"])}" target="_blank" rel="noreferrer">'
+            f"{esc(l['site'])} {icon('external', 12)}</a>"
+            for l in row.get("links", [])
+            if l.get("url")
+        )
+        trailer = (
+            f'<a class="btn ghost sm" href="{esc(row["trailer"])}" target="_blank" '
+            f'rel="noreferrer">{icon("external")} Трейлер на YouTube</a>'
+            if row.get("trailer")
+            else ""
+        )
+        relations = (
+            "".join(
+                f'<a href="/title?kind={kind}&id={r["id"]}">{esc(r["title"])}</a> · '
+                for r in row.get("relations", [])
+                if r.get("id")
+            )
+            or "—"
+        )
+        actions = (
+            f'<a class="btn sm" href="/vocab?kind={kind}&id={media_id}">{icon("book")} Учить слова</a> '
+            + f'<a class="btn ghost sm" href="/studio?q={quote(row["title"])}">{icon("sparkle")} Собрать сайт</a> '
+            + (
+                f'<a class="btn ghost sm" href="/reader?q={esc(row["title"])}">{icon("reader")} Читать</a> '
+                if kind == "manga"
+                else ""
+            )
+            + (
+                f'<a class="btn ghost sm" href="/download?url={esc(row["image"])}&name=cover.jpg">'
+                f"{icon('download')} Обложку</a>"
+                if row.get("image")
+                else ""
+            )
+            + link(row.get("url", "#"), "AniList")
+            + f"<button class=\"btn ghost sm\" onclick=\"toggleFav('/title?kind={kind}&id={media_id}','{esc(row['title'])}')\">"
+            f'{icon("star")} В избранное</button><span id="fav-status" class="muted"></span>'
+        )
         body = f"""<div class="result" style="border:0">{img}<span class="tag">{kind}</span>
-<h2 style="font:34px Georgia,serif;margin:4px 0">{esc(row['title'])}</h2>
-<p class="muted">{esc(row['title_japanese'])}{speak_btn(row['title_japanese']) if row['title_japanese'] else ''}
-{trans_buttons(row.get('title_japanese') or row['title'])}</p>
-<p class="muted">{esc(', '.join(g['name'] for g in row.get('genres', [])))}</p>{meta}
+<h2 style="font:34px Georgia,serif;margin:4px 0">{esc(row["title"])}</h2>
+<p class="muted">{esc(row["title_japanese"])}{speak_btn(row["title_japanese"]) if row["title_japanese"] else ""}
+{trans_buttons(row.get("title_japanese") or row["title"])}</p>
+<p class="muted">{esc(", ".join(g["name"] for g in row.get("genres", [])))}</p>{meta}
 <div class="actions" style="justify-content:flex-start">{actions}</div>{trailer}
-<h3>Описание</h3><p>{esc(row.get('synopsis') or '—')}</p>
-<h3>Где смотреть</h3><div class="actions" style="justify-content:flex-start">{official or 'Ссылки отсутствуют'}</div>
+<h3>Описание</h3><p>{esc(row.get("synopsis") or "—")}</p>
+<h3>Где смотреть</h3><div class="actions" style="justify-content:flex-start">{official or "Ссылки отсутствуют"}</div>
 <h3>Связанные</h3><p>{relations}</p></div>"""
         self.send(page(row["title"], body, f"/{kind}"))
 
@@ -2085,22 +2599,28 @@ class Handler(BaseHTTPRequestHandler):
         seed = q.get("seed", [""])[0]
         rng = random.Random(int(seed)) if seed.isdigit() else random.Random()
         jp, reading, ru = rng.choice(quiz_engine.VOCAB)
-        body = lead("Случайное слово", "Новое слово каждый раз — с произношением, переводом и карточкой.")
-        body += (f'<div class="panel" style="max-width:640px;margin:auto;text-align:center">'
-                 f'<div class="jp" style="font-size:52px">{jp}{speak_btn(jp, big=True)}</div>'
-                 f'<div class="roma">{esc(reading_romaji(reading))}</div>'
-                 f'<p class="muted">{esc(reading)}</p><h3>{esc(ru)}</h3>'
-                 f'<div class="actions"><button class="btn ghost" onclick="speakSlow(this.dataset.t)" data-t="{esc(jp)}">медленно</button>'
-                 f'{trans_buttons(jp)}</div>'
-                 f'<form method="post" action="/card" style="margin-top:16px">'
-                 f'<input type="hidden" name="word" value="{esc(jp)}"><input type="hidden" name="reading" value="{esc(reading)}">'
-                 f'<input type="hidden" name="meaning" value="{esc(ru)}">'
-                 f'<button class="btn">{icon("plus")} В карточки</button></form>'
-                 f'<p style="margin-top:16px"><a class="btn ghost" href="/random">Ещё слово</a></p></div>')
+        body = lead(
+            "Случайное слово",
+            "Новое слово каждый раз — с произношением, переводом и карточкой.",
+        )
+        body += (
+            f'<div class="panel" style="max-width:640px;margin:auto;text-align:center">'
+            f'<div class="jp" style="font-size:52px">{jp}{speak_btn(jp, big=True)}</div>'
+            f'<div class="roma">{esc(reading_romaji(reading))}</div>'
+            f'<p class="muted">{esc(reading)}</p><h3>{esc(ru)}</h3>'
+            f'<div class="actions"><button class="btn ghost" onclick="speakSlow(this.dataset.t)" data-t="{esc(jp)}">медленно</button>'
+            f"{trans_buttons(jp)}</div>"
+            f'<form method="post" action="/card" style="margin-top:16px">'
+            f'<input type="hidden" name="word" value="{esc(jp)}"><input type="hidden" name="reading" value="{esc(reading)}">'
+            f'<input type="hidden" name="meaning" value="{esc(ru)}">'
+            f'<button class="btn">{icon("plus")} В карточки</button></form>'
+            f'<p style="margin-top:16px"><a class="btn ghost" href="/random">Ещё слово</a></p></div>'
+        )
         self.send(page("Случайное слово", body, "/random"))
 
     def builder_page(self, q):
         from .course import all_lessons
+
         items = [l for l in all_lessons() if l.get("word_order")]
         try:
             index = int(q.get("n", ["0"])[0]) % len(items)
@@ -2110,60 +2630,95 @@ class Handler(BaseHTTPRequestHandler):
         order = item["word_order"]
         tiles = list(order["tokens"])
         random.Random(index).shuffle(tiles)
-        body = lead("Конструктор предложений", f"Соберите фразу из слов урока {item['id']}.")
-        body += (f'<div class="builder" data-answer="{esc(order["answer"])}" style="max-width:760px;margin:auto">'
-                 f'<div class="builder-tiles">' + "".join(
-                     f'<button type="button" data-word="{esc(t)}" onclick="buildWord(this)">{esc(t)}</button>'
-                     for t in tiles) + '</div><div class="builder-target"></div>'
-                 f'<div class="actions"><button class="btn sm" onclick="checkBuilder(this)">Проверить</button>'
-                 f'<button class="btn ghost sm" onclick="resetBuilder(this)">Сбросить</button>'
-                 f'<button class="btn ghost sm" onclick="speak(this.dataset.t)" data-t="{esc(order["answer"])}">Озвучить</button></div>'
-                 f'<p class="builder-result"></p></div>'
-                 f'<p style="text-align:center"><a class="btn ghost" href="/builder?n={index+1}">Следующее предложение</a></p>')
+        body = lead(
+            "Конструктор предложений", f"Соберите фразу из слов урока {item['id']}."
+        )
+        body += (
+            f'<div class="builder" data-answer="{esc(order["answer"])}" style="max-width:760px;margin:auto">'
+            f'<div class="builder-tiles">'
+            + "".join(
+                f'<button type="button" data-word="{esc(t)}" onclick="buildWord(this)">{esc(t)}</button>'
+                for t in tiles
+            )
+            + '</div><div class="builder-target"></div>'
+            f'<div class="actions"><button class="btn sm" onclick="checkBuilder(this)">Проверить</button>'
+            f'<button class="btn ghost sm" onclick="resetBuilder(this)">Сбросить</button>'
+            f'<button class="btn ghost sm" onclick="speak(this.dataset.t)" data-t="{esc(order["answer"])}">Озвучить</button></div>'
+            f'<p class="builder-result"></p></div>'
+            f'<p style="text-align:center"><a class="btn ghost" href="/builder?n={index + 1}">Следующее предложение</a></p>'
+        )
         self.send(page("Конструктор", body, "/builder"))
 
     def shadowing_page(self):
-        body = lead("Аудирование и шадоуинг", "Слушайте фразы в обычном и медленном темпе, повторяйте вслух.")
+        body = lead(
+            "Аудирование и шадоуинг",
+            "Слушайте фразы в обычном и медленном темпе, повторяйте вслух.",
+        )
         for jp, reading, ru, _wrong in quiz_engine.SENTENCES:
-            body += (f'<div class="panel" style="max-width:760px;margin:0 auto 12px">'
-                     f'<div class="jp" style="font-size:20px">{esc(jp)}</div>'
-                     f'<div class="roma">{esc(reading)}</div><p>{esc(ru)} {trans_buttons(jp)}</p>'
-                     f'<div class="actions" style="justify-content:flex-start">'
-                     f'<button class="btn ghost sm" onclick="speak(this.dataset.t)" data-t="{esc(jp)}">обычно</button>'
-                     f'<button class="btn ghost sm" onclick="speakSlow(this.dataset.t)" data-t="{esc(jp)}">медленно</button>'
-                     f'{speak_btn(jp)}</div></div>')
+            body += (
+                f'<div class="panel" style="max-width:760px;margin:0 auto 12px">'
+                f'<div class="jp" style="font-size:20px">{esc(jp)}</div>'
+                f'<div class="roma">{esc(reading)}</div><p>{esc(ru)} {trans_buttons(jp)}</p>'
+                f'<div class="actions" style="justify-content:flex-start">'
+                f'<button class="btn ghost sm" onclick="speak(this.dataset.t)" data-t="{esc(jp)}">обычно</button>'
+                f'<button class="btn ghost sm" onclick="speakSlow(this.dataset.t)" data-t="{esc(jp)}">медленно</button>'
+                f"{speak_btn(jp)}</div></div>"
+            )
         self.send(page("Аудирование", body, "/shadowing"))
 
     def conversation_page(self, q):
         sid = q.get("scenario", [""])[0]
         scenario = convo_engine.get_scenario(sid) or convo_engine.SCENARIOS[0]
-        cards = "".join(f'<a class="card" href="/conversation?scenario={s["id"]}">'
-                        f'<span class="tag">{len(s["turns"])} реплики</span><h3>{s["title"]}</h3>'
-                        f'<p>{esc(s["situation"])}</p></a>' for s in convo_engine.SCENARIOS)
+        cards = "".join(
+            f'<a class="card" href="/conversation?scenario={s["id"]}">'
+            f'<span class="tag">{len(s["turns"])} реплики</span><h3>{s["title"]}</h3>'
+            f"<p>{esc(s['situation'])}</p></a>"
+            for s in convo_engine.SCENARIOS
+        )
         body = lead("Практика общения", scenario["situation"])
-        body += (f'<div class="chips">' + "".join(
-            f'<a class="{"active" if s["id"] == scenario["id"] else ""}" '
-            f'href="/conversation?scenario={s["id"]}">{s["title"]}</a>' for s in convo_engine.SCENARIOS) + '</div>')
-        body += f'<form method="post" action="/conversation/check" style="max-width:760px;margin:auto">'
+        body += (
+            '<div class="chips">'
+            + "".join(
+                f'<a class="{"active" if s["id"] == scenario["id"] else ""}" '
+                f'href="/conversation?scenario={s["id"]}">{s["title"]}</a>'
+                for s in convo_engine.SCENARIOS
+            )
+            + "</div>"
+        )
+        body += '<form method="post" action="/conversation/check" style="max-width:760px;margin:auto">'
         body += f'<input type="hidden" name="scenario" value="{scenario["id"]}">'
         for i, turn in enumerate(scenario["turns"]):
-            body += (f'<div class="quiz-q"><span class="tag">реплика {i+1}</span>'
-                     f'<p style="font-size:18px">{esc(turn["jp"])} {speak_btn(turn["jp"])}</p>'
-                     f'<p class="muted">{esc(turn["ru"])} · подсказка: {esc(turn["hint"])}</p>'
-                     + "".join(f'<label><input type="radio" name="a{i}" value="{esc(o)}"><span>{esc(o)}</span></label>'
-                               for o in turn["options"]) + '</div>')
+            body += (
+                f'<div class="quiz-q"><span class="tag">реплика {i + 1}</span>'
+                f'<p style="font-size:18px">{esc(turn["jp"])} {speak_btn(turn["jp"])}</p>'
+                f'<p class="muted">{esc(turn["ru"])} · подсказка: {esc(turn["hint"])}</p>'
+                + "".join(
+                    f'<label><input type="radio" name="a{i}" value="{esc(o)}"><span>{esc(o)}</span></label>'
+                    for o in turn["options"]
+                )
+                + "</div>"
+            )
         body += '<p style="text-align:center"><button class="btn">Проверить диалог</button></p></form>'
         body += f'<h2 class="section">Все сценарии</h2><div class="grid">{cards}</div>'
         self.send(page("Общение", body, "/conversation"))
 
     def conversation_result(self, scenario, result):
-        body = lead("Результат диалога", f"{scenario['title']} · {result['correct']}/{result['total']} ({result['percent']}%)")
-        body += '<div class="progress" style="width:400px"><i style="width:' + str(result["percent"]) + '%"></i></div>'
+        body = lead(
+            "Результат диалога",
+            f"{scenario['title']} · {result['correct']}/{result['total']} ({result['percent']}%)",
+        )
+        body += (
+            '<div class="progress" style="width:400px"><i style="width:'
+            + str(result["percent"])
+            + '%"></i></div>'
+        )
         for d in result["details"]:
-            body += (f'<div class="result"><span class="tag">{"верно" if d["ok"] else "ошибка"}</span>'
-                     f'<p style="font-size:18px">{esc(d["jp"])} {speak_btn(d["jp"])}</p>'
-                     f'<p>Ваш ответ: <b>{esc(d["chosen"] or "—")}</b> · Верно: <b>{esc(d["answer"])}</b> '
-                     f'{speak_btn(d["answer"])}</p><p class="muted">{esc(d["hint"])}</p></div>')
+            body += (
+                f'<div class="result"><span class="tag">{"верно" if d["ok"] else "ошибка"}</span>'
+                f'<p style="font-size:18px">{esc(d["jp"])} {speak_btn(d["jp"])}</p>'
+                f"<p>Ваш ответ: <b>{esc(d['chosen'] or '—')}</b> · Верно: <b>{esc(d['answer'])}</b> "
+                f'{speak_btn(d["answer"])}</p><p class="muted">{esc(d["hint"])}</p></div>'
+            )
         body += f'<p style="text-align:center"><a class="btn" href="/conversation?scenario={scenario["id"]}">Ещё раз</a></p>'
         self.send(page("Результат диалога", body, "/conversation"))
 
@@ -2173,38 +2728,53 @@ class Handler(BaseHTTPRequestHandler):
             due = [c for c in due if tag in c.get("tags", [])]
         summary = self.store.stats()
         pct = min(100, 100 * summary["today"] // max(summary["goal"], 1))
-        head = (f'<div class="panel" style="max-width:760px;margin:0 auto 16px">'
-                f'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">'
-                f'<b>Сегодня: {summary["today"]} из {summary["goal"]}</b>'
-                f'<span class="muted">к повторению: {len(due)} · серия: {summary["streak"]} дн.</span></div>'
-                f'<div class="progress" style="margin:10px 0 0"><i style="width:{pct}%"></i></div></div>')
+        head = (
+            f'<div class="panel" style="max-width:760px;margin:0 auto 16px">'
+            f'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px">'
+            f"<b>Сегодня: {summary['today']} из {summary['goal']}</b>"
+            f'<span class="muted">к повторению: {len(due)} · серия: {summary["streak"]} дн.</span></div>'
+            f'<div class="progress" style="margin:10px 0 0"><i style="width:{pct}%"></i></div></div>'
+        )
         rows = ""
         for i, c in enumerate(due, 1):
             romaji = c.get("romaji") or reading_romaji(c.get("reading", ""))
-            extra = (f'<a class="trans-btn" href="/kanji?q={esc(c["word"][:1])}">кандзи</a>'
-                     f'<a class="trans-btn" href="/draw?q={esc(c["word"][:1])}">писать</a>')
-            rows += (f'<div class="result flash-card"><span class="tag">карточка {i} из {len(due)}</span>'
-                     f'<div class="jp" style="font-size:28px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
-                     f'<div class="menu-row">{trans_buttons(c["word"])}{extra}</div>'
-                     f'<details class="flash-answer"><summary class="btn ghost sm" style="display:inline-flex">'
-                     f'Показать ответ</summary>'
-                     f'<div class="roma">{esc(romaji)}</div>'
-                     f'<p>{esc(c.get("reading", ""))} · {esc(c.get("meaning", ""))}</p></details>'
-                     f'<form method="post" action="/review" class="actions" style="justify-content:flex-start">'
-                     f'<input type="hidden" name="word" value="{esc(c["word"])}">'
-                     f'<button class="btn sm" name="quality" value="5">Легко</button>'
-                     f'<button class="btn ghost sm" name="quality" value="4">Помню</button>'
-                     f'<button class="btn ghost sm" name="quality" value="2">Ещё раз</button></form></div>')
+            extra = (
+                f'<a class="trans-btn" href="/kanji?q={esc(c["word"][:1])}">кандзи</a>'
+                f'<a class="trans-btn" href="/draw?q={esc(c["word"][:1])}">писать</a>'
+            )
+            rows += (
+                f'<div class="result flash-card"><span class="tag">карточка {i} из {len(due)}</span>'
+                f'<div class="jp" style="font-size:28px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
+                f'<div class="menu-row">{trans_buttons(c["word"])}{extra}</div>'
+                f'<details class="flash-answer"><summary class="btn ghost sm" style="display:inline-flex">'
+                f"Показать ответ</summary>"
+                f'<div class="roma">{esc(romaji)}</div>'
+                f"<p>{esc(c.get('reading', ''))} · {esc(c.get('meaning', ''))}</p></details>"
+                f'<form method="post" action="/review" class="actions" style="justify-content:flex-start">'
+                f'<input type="hidden" name="word" value="{esc(c["word"])}">'
+                f'<button class="btn sm" name="quality" value="5">Легко</button>'
+                f'<button class="btn ghost sm" name="quality" value="4">Помню</button>'
+                f'<button class="btn ghost sm" name="quality" value="2">Ещё раз</button></form></div>'
+            )
         if not due:
-            rows = ('<p class="muted" style="text-align:center">На сегодня всё. '
-                    '<a href="/cards?tab=generator">Добавьте слова</a> или '
-                    '<a href="/mistakes">разберите ошибки</a>.</p>')
+            rows = (
+                '<p class="muted" style="text-align:center">На сегодня всё. '
+                '<a href="/cards?tab=generator">Добавьте слова</a> или '
+                '<a href="/mistakes">разберите ошибки</a>.</p>'
+            )
         tags = self.store.tags()
-        chips = "".join(
-            f'<a class="{"active" if name == tag else ""}" '
-            f'href="/flashcards{("?tag=" + quote(name)) if name else ""}">{esc(name)} ×{count}</a>'
-            for name, count in tags.items()) if tags else ""
-        body = lead("Карточки+", "Быстрый тренажёр: показывайте ответ и оценивайте себя честно.")
+        chips = (
+            "".join(
+                f'<a class="{"active" if name == tag else ""}" '
+                f'href="/flashcards{("?tag=" + quote(name)) if name else ""}">{esc(name)} ×{count}</a>'
+                for name, count in tags.items()
+            )
+            if tags
+            else ""
+        )
+        body = lead(
+            "Карточки+", "Быстрый тренажёр: показывайте ответ и оценивайте себя честно."
+        )
         if chips:
             body += f'<div class="chips"><a class="{"active" if not tag else ""}" href="/flashcards">все</a>{chips}</div>'
         self.send(page("Карточки+", body + head + rows, "/flashcards"))
@@ -2212,49 +2782,68 @@ class Handler(BaseHTTPRequestHandler):
     def mistakes_page(self):
         items = self.store.mistakes(60)
         stats = self.store.mistake_stats()
-        body = lead("Дневник ошибок", "Всё, что не получилось в тестах и на повторении — в одном месте.")
+        body = lead(
+            "Дневник ошибок",
+            "Всё, что не получилось в тестах и на повторении — в одном месте.",
+        )
         if not items:
-            body += ('<p class="muted" style="text-align:center">Ошибок пока нет. '
-                     'Пройдите <a href="/quiz">тест</a> или сессию повторения.</p>')
+            body += (
+                '<p class="muted" style="text-align:center">Ошибок пока нет. '
+                'Пройдите <a href="/quiz">тест</a> или сессию повторения.</p>'
+            )
             return self.send(page("Ошибки", body, "/mistakes"))
-        body += ('<div class="actions" style="margin-bottom:16px">'
-                 f'<span class="tag">записей: {len(self.store.data.get("mistakes", []))}</span>'
-                 f'<span class="tag">' + ", ".join(f"{k}: {v}" for k, v in stats.items()) + '</span>'
-                 '<form method="post" action="/mistakes/clear" style="display:inline">'
-                 f'<button class="btn ghost sm">{icon("trash")} Очистить</button></form></div>')
+        body += (
+            '<div class="actions" style="margin-bottom:16px">'
+            f'<span class="tag">записей: {len(self.store.data.get("mistakes", []))}</span>'
+            f'<span class="tag">'
+            + ", ".join(f"{k}: {v}" for k, v in stats.items())
+            + "</span>"
+            '<form method="post" action="/mistakes/clear" style="display:inline">'
+            f'<button class="btn ghost sm">{icon("trash")} Очистить</button></form></div>'
+        )
         for item in items:
-            body += (f'<div class="result"><span class="tag">{esc(item.get("source", "quiz"))} · '
-                     f'{esc(item.get("date", ""))}</span><p style="font-size:17px">{esc(item.get("prompt", ""))}</p>'
-                     f'<p>Верно: <b>{esc(item.get("answer", ""))}</b>{speak_btn(item.get("answer", ""))} · '
-                     f'ваш ответ: {esc(item.get("chosen") or "—")}</p>'
-                     f'<form method="post" action="/card"><input type="hidden" name="word" '
-                     f'value="{esc(item.get("answer", ""))}"><input type="hidden" name="meaning" '
-                     f'value="{esc(item.get("prompt", ""))}"><button class="btn ghost sm">'
-                     f'{icon("plus")} В карточки</button></form></div>')
+            body += (
+                f'<div class="result"><span class="tag">{esc(item.get("source", "quiz"))} · '
+                f'{esc(item.get("date", ""))}</span><p style="font-size:17px">{esc(item.get("prompt", ""))}</p>'
+                f"<p>Верно: <b>{esc(item.get('answer', ''))}</b>{speak_btn(item.get('answer', ''))} · "
+                f"ваш ответ: {esc(item.get('chosen') or '—')}</p>"
+                f'<form method="post" action="/card"><input type="hidden" name="word" '
+                f'value="{esc(item.get("answer", ""))}"><input type="hidden" name="meaning" '
+                f'value="{esc(item.get("prompt", ""))}"><button class="btn ghost sm">'
+                f"{icon('plus')} В карточки</button></form></div>"
+            )
         self.send(page("Ошибки", body, "/mistakes"))
 
     def pronunciation_page(self, q):
         text = q.get("q", [""])[0]
         form = search_form("/pronunciation", text, "がっこう / おばあさん")
-        body = lead("Произношение", "Мора, долгота, っ, ん и тон — с примерами и озвучкой.", form)
+        body = lead(
+            "Произношение",
+            "Мора, долгота, っ, ん и тон — с примерами и озвучкой.",
+            form,
+        )
         if text:
             info = pronunciation.analyze(text)
             chips = "".join(
                 f'<button class="mora {item["kind"]}" onclick="speak(this.dataset.t)" '
                 f'data-t="{esc(item["mora"])}" title="{item["kind"]}">'
-                f'<b>{esc(item["mora"])}</b><span>{esc(item["romaji"])}</span></button>'
-                for item in info["items"] if item["mora"].strip())
-            warnings = "".join(f'<li>{esc(w)}</li>' for w in info["warnings"])
-            body += (f'<div class="panel" style="max-width:760px;margin:0 auto 24px;text-align:center">'
-                     f'<span class="tag">мор: {info["count"]}</span>'
-                     f'<div class="mora-row">{chips}</div>'
-                     f'<div class="actions" style="justify-content:center">'
-                     f'<button class="btn sm" onclick="speak(this.dataset.t)" data-t="{esc(text)}">'
-                     f'{icon("volume")} Обычно</button>'
-                     f'<button class="btn ghost sm" onclick="speakSlow(this.dataset.t)" data-t="{esc(text)}">'
-                     f'Медленно</button></div>'
-                     + (f'<ul class="mora-hints">{warnings}</ul>' if warnings else "")
-                     + '</div>')
+                f"<b>{esc(item['mora'])}</b><span>{esc(item['romaji'])}</span></button>"
+                for item in info["items"]
+                if item["mora"].strip()
+            )
+            warnings = "".join(f"<li>{esc(w)}</li>" for w in info["warnings"])
+            body += (
+                f'<div class="panel" style="max-width:760px;margin:0 auto 24px;text-align:center">'
+                f'<span class="tag">мор: {info["count"]}</span>'
+                f'<div class="mora-row">{chips}</div>'
+                f'<div class="actions" style="justify-content:center">'
+                f'<button class="btn sm" onclick="speak(this.dataset.t)" data-t="{esc(text)}">'
+                f"{icon('volume')} Обычно</button>"
+                f'<button class="btn ghost sm" onclick="speakSlow(this.dataset.t)" data-t="{esc(text)}">'
+                f"Медленно</button></div>"
+                + (f'<ul class="mora-hints">{warnings}</ul>' if warnings else "")
+                + "</div>"
+            )
         pairs = "".join(
             f'<div class="result pair"><div class="pair-row">'
             f'<div><div class="jp pair-word">{esc(p["a"])}{speak_btn(p["a"])}'
@@ -2264,100 +2853,164 @@ class Handler(BaseHTTPRequestHandler):
             f'<button class="trans-btn" onclick="speakSlow(this.dataset.t)" data-t="{esc(p["b"])}">медленно</button></div>'
             f'<div class="roma">{esc(p["rb"])}</div><p>{esc(p["mb"])}</p></div>'
             f'</div><p class="muted">{esc(p["why"])}</p></div>'
-            for p in pronunciation.MINIMAL_PAIRS)
-        body += ('<h2 class="section">Минимальные пары</h2>'
-                 '<p class="muted" style="text-align:center;max-width:70ch;margin:0 auto 10px">'
-                 'Слушайте обычный и медленный вариант: разница в одной море меняет слово.</p>' + pairs)
+            for p in pronunciation.MINIMAL_PAIRS
+        )
+        body += (
+            '<h2 class="section">Минимальные пары</h2>'
+            '<p class="muted" style="text-align:center;max-width:70ch;margin:0 auto 10px">'
+            "Слушайте обычный и медленный вариант: разница в одной море меняет слово.</p>"
+            + pairs
+        )
         pitch = ""
         for word in pronunciation.PITCH_WORDS:
             bars = "".join(
                 f'<span class="pitch-bar {("high" if level == "H" else "low")}">'
-                f'<i></i><b>{esc(mora)}</b></span>'
-                for mora, level in zip(pronunciation.morae(word["reading"]), word["pattern"]))
-            pitch += (f'<div class="pitch-card"><div class="jp">{esc(word["word"])} '
-                      f'<span class="muted">{esc(word["reading"])}</span>{speak_btn(word["reading"])}</div>'
-                      f'<div class="pitch-row">{bars}</div>'
-                      f'<p class="muted">{esc(word["meaning"])} · {word["pattern"]}</p></div>')
-        body += ('<h2 class="section">Высота тона</h2>'
-                 '<p class="muted" style="text-align:center;max-width:70ch;margin:0 auto 10px">'
-                 'H — высокий тон, L — низкий. «Ударение» в японском — это мелодия слова, а не сила.</p>'
-                 f'<div class="pitch-grid">{pitch}</div>')
-        body += ('<h2 class="section">Коротко</h2><div class="grid">'
-                 + "".join(f'<div class="card"><div class="ico">{icon("volume", 22)}</div>'
-                           f'<p>{esc(tip)}</p></div>' for tip in pronunciation.TIPS)
-                 + '</div>')
-        body += ('<div class="actions" style="margin-top:22px">'
-                 '<a class="btn" href="/quiz?type=audio">Аудио-тест</a>'
-                 '<a class="btn ghost" href="/shadowing">Шадоуинг</a>'
-                 '<a class="btn ghost" href="/kana">Таблицы кан</a></div>')
+                f"<i></i><b>{esc(mora)}</b></span>"
+                for mora, level in zip(
+                    pronunciation.morae(word["reading"]), word["pattern"]
+                )
+            )
+            pitch += (
+                f'<div class="pitch-card"><div class="jp">{esc(word["word"])} '
+                f'<span class="muted">{esc(word["reading"])}</span>{speak_btn(word["reading"])}</div>'
+                f'<div class="pitch-row">{bars}</div>'
+                f'<p class="muted">{esc(word["meaning"])} · {word["pattern"]}</p></div>'
+            )
+        body += (
+            '<h2 class="section">Высота тона</h2>'
+            '<p class="muted" style="text-align:center;max-width:70ch;margin:0 auto 10px">'
+            "H — высокий тон, L — низкий. «Ударение» в японском — это мелодия слова, а не сила.</p>"
+            f'<div class="pitch-grid">{pitch}</div>'
+        )
+        body += (
+            '<h2 class="section">Коротко</h2><div class="grid">'
+            + "".join(
+                f'<div class="card"><div class="ico">{icon("volume", 22)}</div>'
+                f"<p>{esc(tip)}</p></div>"
+                for tip in pronunciation.TIPS
+            )
+            + "</div>"
+        )
+        body += (
+            '<div class="actions" style="margin-top:22px">'
+            '<a class="btn" href="/quiz?type=audio">Аудио-тест</a>'
+            '<a class="btn ghost" href="/shadowing">Шадоуинг</a>'
+            '<a class="btn ghost" href="/kana">Таблицы кан</a></div>'
+        )
         self.send(page("Произношение", body, "/pronunciation"))
 
     def settings_page(self):
-        themes = (("paper", "Бумага", "#f6f3ec", "#c0392b"),
-                  ("sepia", "Сепия", "#f2e7cf", "#9c3b22"),
-                  ("forest", "Лес", "#eef4e8", "#3f6b3a"),
-                  ("ocean", "Океан", "#eaf1f7", "#2b6cb0"),
-                  ("lavender", "Лаванда", "#f2eefc", "#6b4bb0"),
-                  ("sakura", "Сакура", "#fdf1f3", "#c2557a"),
-                  ("night", "Ночь", "#141414", "#e05a4f"),
-                  ("midnight", "Полночь", "#0f172a", "#60a5fa"),
-                  ("coffee", "Кофе", "#1b1410", "#c98a4b"),
-                  ("contrast", "Контраст", "#0b0b0b", "#ffcc00"))
+        themes = (
+            ("paper", "Бумага", "#f6f3ec", "#c0392b"),
+            ("sepia", "Сепия", "#f2e7cf", "#9c3b22"),
+            ("forest", "Лес", "#eef4e8", "#3f6b3a"),
+            ("ocean", "Океан", "#eaf1f7", "#2b6cb0"),
+            ("lavender", "Лаванда", "#f2eefc", "#6b4bb0"),
+            ("sakura", "Сакура", "#fdf1f3", "#c2557a"),
+            ("night", "Ночь", "#141414", "#e05a4f"),
+            ("midnight", "Полночь", "#0f172a", "#60a5fa"),
+            ("coffee", "Кофе", "#1b1410", "#c98a4b"),
+            ("contrast", "Контраст", "#0b0b0b", "#ffcc00"),
+        )
         theme_cards = "".join(
             f'<button type="button" class="theme-card" data-theme-choice="{key}" '
             f'onclick="pickTheme(\'{key}\')"><span class="theme-swatch" style="background:{bg}">'
             f'<i style="background:{acc}"></i></span><b>{label}</b></button>'
-            for key, label, bg, acc in themes)
-        main_colors = (("#c0392b", "красный"), ("#e05a4f", "коралл"), ("#d97706", "янтарь"),
-                       ("#b98a2f", "золото"), ("#5a7d4f", "матча"), ("#0f8b8d", "бирюза"),
-                       ("#2b6cb0", "синий"), ("#3b5bdb", "индиго"), ("#7d4fc9", "фиолет"),
-                       ("#c2557a", "сакура"), ("#d94f8a", "фуксия"), ("#475569", "графит"))
-        second_colors = (("#b98a2f", "золото"), ("#0f8b8d", "бирюза"), ("#c2557a", "сакура"),
-                         ("#7d4fc9", "фиолет"), ("#e05a4f", "коралл"), ("#2b6cb0", "синий"),
-                         ("#5a7d4f", "матча"), ("#d97706", "янтарь"), ("#475569", "графит"),
-                         ("#a855f7", "аметист"), ("#0891b2", "океан"), ("#be123c", "вино"))
+            for key, label, bg, acc in themes
+        )
+        main_colors = (
+            ("#c0392b", "красный"),
+            ("#e05a4f", "коралл"),
+            ("#d97706", "янтарь"),
+            ("#b98a2f", "золото"),
+            ("#5a7d4f", "матча"),
+            ("#0f8b8d", "бирюза"),
+            ("#2b6cb0", "синий"),
+            ("#3b5bdb", "индиго"),
+            ("#7d4fc9", "фиолет"),
+            ("#c2557a", "сакура"),
+            ("#d94f8a", "фуксия"),
+            ("#475569", "графит"),
+        )
+        second_colors = (
+            ("#b98a2f", "золото"),
+            ("#0f8b8d", "бирюза"),
+            ("#c2557a", "сакура"),
+            ("#7d4fc9", "фиолет"),
+            ("#e05a4f", "коралл"),
+            ("#2b6cb0", "синий"),
+            ("#5a7d4f", "матча"),
+            ("#d97706", "янтарь"),
+            ("#475569", "графит"),
+            ("#a855f7", "аметист"),
+            ("#0891b2", "океан"),
+            ("#be123c", "вино"),
+        )
 
         def swatches(kind, colors):
             return "".join(
                 f'<button type="button" class="swatch" data-color="{color}" '
                 f'style="background:{color}" title="{name}" aria-label="{name}" '
-                f'onclick="pickAccent(\'{kind}\',\'{color}\',this)"></button>'
-                for color, name in colors)
+                f"onclick=\"pickAccent('{kind}','{color}',this)\"></button>"
+                for color, name in colors
+            )
 
-        ui_fonts = (("system", "Системный", 'system-ui,-apple-system,"Segoe UI",sans-serif'),
-                    ("serif", "С засечками", 'Georgia,"Times New Roman",serif'),
-                    ("mono", "Моноширинный", 'ui-monospace,SFMono-Regular,Menlo,monospace'),
-                    ("humanist", "Гуманистический", '"Trebuchet MS","Segoe UI",Verdana,sans-serif'),
-                    ("classic", "Классический", "Verdana,Geneva,sans-serif"))
-        jp_fonts = (("serif", "Минчо", 'Georgia,"Noto Serif JP","Yu Mincho",serif'),
-                    ("sans", "Готика", '"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'),
-                    ("rounded", "Мару", '"Hiragino Maru Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif'))
+        ui_fonts = (
+            ("system", "Системный", 'system-ui,-apple-system,"Segoe UI",sans-serif'),
+            ("serif", "С засечками", 'Georgia,"Times New Roman",serif'),
+            ("mono", "Моноширинный", "ui-monospace,SFMono-Regular,Menlo,monospace"),
+            (
+                "humanist",
+                "Гуманистический",
+                '"Trebuchet MS","Segoe UI",Verdana,sans-serif',
+            ),
+            ("classic", "Классический", "Verdana,Geneva,sans-serif"),
+        )
+        jp_fonts = (
+            ("serif", "Минчо", 'Georgia,"Noto Serif JP","Yu Mincho",serif'),
+            ("sans", "Готика", '"Noto Sans JP","Hiragino Sans","Yu Gothic",sans-serif'),
+            (
+                "rounded",
+                "Мару",
+                '"Hiragino Maru Gothic ProN","Yu Gothic UI","Noto Sans JP",sans-serif',
+            ),
+        )
         ui_cards = "".join(
             f'<button type="button" class="font-card" data-font-kind="fontUI" data-font-value="{value}" '
-            f'onclick="pickFont(\'fontUI\',\'{value}\',this)">'
-            f'<span class="font-sample" style=\'font-family:{stack}\'>日本語 Aa 123</span>'
-            f'<b>{label}</b></button>' for value, label, stack in ui_fonts)
+            f"onclick=\"pickFont('fontUI','{value}',this)\">"
+            f"<span class=\"font-sample\" style='font-family:{stack}'>日本語 Aa 123</span>"
+            f"<b>{label}</b></button>"
+            for value, label, stack in ui_fonts
+        )
         jp_cards = "".join(
             f'<button type="button" class="font-card" data-font-kind="fontJP" data-font-value="{value}" '
-            f'onclick="pickFont(\'fontJP\',\'{value}\',this)">'
-            f'<span class="font-sample" style=\'font-family:{stack}\'>日本語 あア漢</span>'
-            f'<b>{label}</b></button>' for value, label, stack in jp_fonts)
+            f"onclick=\"pickFont('fontJP','{value}',this)\">"
+            f"<span class=\"font-sample\" style='font-family:{stack}'>日本語 あア漢</span>"
+            f"<b>{label}</b></button>"
+            for value, label, stack in jp_fonts
+        )
         color_rows = "".join(
             f'<div class="setting-row"><label for="set-{key}">{label}</label>'
             f'<input type="color" id="set-{key}" data-setting="{key}" value="{default}"></div>'
-            for key, label, default in (("ink", "Цвет текста", "#22201d"),
-                                        ("paper", "Цвет фона", "#f6f3ec")))
-        body = lead("Настройки", "Тема, акценты, шрифты и размеры применяются сразу и сохраняются в браузере.",
-                    '<a class="btn ghost sm" href="/">На главную</a>')
+            for key, label, default in (
+                ("ink", "Цвет текста", "#22201d"),
+                ("paper", "Цвет фона", "#f6f3ec"),
+            )
+        )
+        body = lead(
+            "Настройки",
+            "Тема, акценты, шрифты и размеры применяются сразу и сохраняются в браузере.",
+            '<a class="btn ghost sm" href="/">На главную</a>',
+        )
         body += f"""<div class="settings-grid" id="settings-page">
 <div class="panel">
 <h3 style="margin-top:0">Тема</h3>
 <div class="theme-cards">{theme_cards}</div>
 <h3>Главный акцент</h3>
-<div class="accent-row"><div class="swatches">{swatches('accent', main_colors)}</div>
+<div class="accent-row"><div class="swatches">{swatches("accent", main_colors)}</div>
 <input type="color" id="set-accent" data-setting="accent" value="#c0392b"></div>
 <h3>Второй акцент</h3>
-<div class="accent-row"><div class="swatches">{swatches('accent2', second_colors)}</div>
+<div class="accent-row"><div class="swatches">{swatches("accent2", second_colors)}</div>
 <input type="color" id="set-accent2" data-setting="accent2" value="#b98a2f"></div>
 <h3>Текст и фон</h3>
 {color_rows}
@@ -2410,15 +3063,25 @@ style="margin-top:8px">Кнопка</button></p>
 
     def tips_page(self):
         from datetime import date
+
         tip_of_day = TIPS[date.today().toordinal() % len(TIPS)]
         body = lead("Советы", "Короткие правила, которые экономят месяцы.")
-        body += (f'<div class="panel" style="max-width:720px;margin:0 auto 24px;border-left:4px solid var(--accent)">'
-                 f'<span class="tag">совет дня</span><p style="font-size:18px;margin:8px 0 0">{esc(tip_of_day)}</p></div>')
-        body += '<div class="grid">' + "".join(
-            f'<div class="card"><div class="ico">{icon("sparkle", 22)}</div><p>{esc(tip)}</p></div>'
-            for tip in TIPS) + '</div>'
-        body += ('<div class="actions" style="margin-top:22px"><a class="btn" href="/learn">К урокам</a>'
-                 '<a class="btn ghost" href="/mistakes">Разобрать ошибки</a></div>')
+        body += (
+            f'<div class="panel" style="max-width:720px;margin:0 auto 24px;border-left:4px solid var(--accent)">'
+            f'<span class="tag">совет дня</span><p style="font-size:18px;margin:8px 0 0">{esc(tip_of_day)}</p></div>'
+        )
+        body += (
+            '<div class="grid">'
+            + "".join(
+                f'<div class="card"><div class="ico">{icon("sparkle", 22)}</div><p>{esc(tip)}</p></div>'
+                for tip in TIPS
+            )
+            + "</div>"
+        )
+        body += (
+            '<div class="actions" style="margin-top:22px"><a class="btn" href="/learn">К урокам</a>'
+            '<a class="btn ghost" href="/mistakes">Разобрать ошибки</a></div>'
+        )
         self.send(page("Советы", body, "/tips"))
 
     def history_page(self):
@@ -2428,46 +3091,75 @@ style="margin-top:8px">Кнопка</button></p>
         study_days = sum(1 for _, value in activity if value)
         bars = "".join(
             f'<div class="bar-day" title="{iso}: {value}"><i style="height:{max(3, round(90 * value / peak))}%"></i>'
-            f'<span>{iso[8:]}</span></div>' for iso, value in activity)
-        body = lead("Активность", f"30 дней · дней с занятиями: {study_days} · "
-                                  f"серия {summary['streak']} (рекорд {summary['best_streak']})")
-        body += (f'<div class="panel" style="max-width:820px;margin:0 auto 20px"><h3>Повторения по дням</h3>'
-                 f'<div class="bars">{bars}</div>'
-                 f'<p class="muted">Всего повторений: {summary["reviews"]} · сегодня: '
-                 f'{summary["today"]} из {summary["goal"]}</p></div>')
+            f"<span>{iso[8:]}</span></div>"
+            for iso, value in activity
+        )
+        body = lead(
+            "Активность",
+            f"30 дней · дней с занятиями: {study_days} · "
+            f"серия {summary['streak']} (рекорд {summary['best_streak']})",
+        )
+        body += (
+            f'<div class="panel" style="max-width:820px;margin:0 auto 20px"><h3>Повторения по дням</h3>'
+            f'<div class="bars">{bars}</div>'
+            f'<p class="muted">Всего повторений: {summary["reviews"]} · сегодня: '
+            f"{summary['today']} из {summary['goal']}</p></div>"
+        )
         upcoming = self.store.upcoming(7)
-        rows = "".join(f'<div class="bookmark"><span>{day}</span><b>{count} карточек</b></div>'
-                       for day, count in upcoming.items())
-        body += (f'<div class="panel" style="max-width:640px;margin:0 auto 20px">'
-                 f'<h3>Ближайшая неделя</h3>{rows}</div>')
-        body += ('<div class="actions"><a class="btn" href="/study">Повторить сейчас</a>'
-                 '<a class="btn ghost" href="/stats">Статистика</a></div>')
+        rows = "".join(
+            f'<div class="bookmark"><span>{day}</span><b>{count} карточек</b></div>'
+            for day, count in upcoming.items()
+        )
+        body += (
+            f'<div class="panel" style="max-width:640px;margin:0 auto 20px">'
+            f"<h3>Ближайшая неделя</h3>{rows}</div>"
+        )
+        body += (
+            '<div class="actions"><a class="btn" href="/study">Повторить сейчас</a>'
+            '<a class="btn ghost" href="/stats">Статистика</a></div>'
+        )
         self.send(page("Активность", body, "/history"))
 
     def favorites_page(self):
-        body = lead("Избранное", "Сохранённые произведения, закладки манги и история экзаменов.")
-        body += ('<div class="bookmarks"><h2 class="section">Произведения</h2><div id="favs-list"></div></div>'
-                 '<div class="bookmarks"><h2 class="section">Закладки манги</h2><div id="bookmarks-list"></div></div>'
-                 '<div class="bookmarks"><h2 class="section">Экзамены</h2><div id="exam-history"></div></div>')
+        body = lead(
+            "Избранное", "Сохранённые произведения, закладки манги и история экзаменов."
+        )
+        body += (
+            '<div class="bookmarks"><h2 class="section">Произведения</h2><div id="favs-list"></div></div>'
+            '<div class="bookmarks"><h2 class="section">Закладки манги</h2><div id="bookmarks-list"></div></div>'
+            '<div class="bookmarks"><h2 class="section">Экзамены</h2><div id="exam-history"></div></div>'
+        )
         self.send(page("Избранное", body, "/favorites"))
 
     def books(self, q):
         query = q.get("q", [""])[0] or "日本語"
         rows = search_books(query, 9)
-        body = lead("Японские книги", "Поиск Open Library и чтение доступных сканов через Internet Archive.",
-                    search_form("/books", query, "название · こころ / 日本"))
+        body = lead(
+            "Японские книги",
+            "Поиск Open Library и чтение доступных сканов через Internet Archive.",
+            search_form("/books", query, "название · こころ / 日本"),
+        )
         if not rows:
             body += '<p class="muted" style="text-align:center">Ничего не найдено.</p>'
         for row in rows:
-            cover = (f'<img class="media-img" src="https://covers.openlibrary.org/b/id/{row["cover"]}-M.jpg" alt="">'
-                     if row.get("cover") else "")
-            read = (f'<a class="btn sm" href="/book/read?ia={esc(row["ia"])}&title={esc(row["title"])}">'
-                    f'{icon("reader")} Читать</a>' if row.get("ia") else "")
-            body += (f'<div class="result">{cover}<h3>{esc(row["title"])}</h3>'
-                     f'<p class="muted">{esc(row["author"])} · {row.get("year") or "—"}</p>'
-                     f'<p class="muted">{esc(", ".join(row.get("language", [])))} · {esc(row.get("access", ""))}</p>'
-                     f'<div class="actions" style="justify-content:flex-start">{read}'
-                     f'{link("https://openlibrary.org" + row["key"], "Open Library") if row.get("key") else ""}</div></div>')
+            cover = (
+                f'<img class="media-img" src="https://covers.openlibrary.org/b/id/{row["cover"]}-M.jpg" alt="">'
+                if row.get("cover")
+                else ""
+            )
+            read = (
+                f'<a class="btn sm" href="/book/read?ia={esc(row["ia"])}&title={esc(row["title"])}">'
+                f"{icon('reader')} Читать</a>"
+                if row.get("ia")
+                else ""
+            )
+            body += (
+                f'<div class="result">{cover}<h3>{esc(row["title"])}</h3>'
+                f'<p class="muted">{esc(row["author"])} · {row.get("year") or "—"}</p>'
+                f'<p class="muted">{esc(", ".join(row.get("language", [])))} · {esc(row.get("access", ""))}</p>'
+                f'<div class="actions" style="justify-content:flex-start">{read}'
+                f"{link('https://openlibrary.org' + row['key'], 'Open Library') if row.get('key') else ''}</div></div>"
+            )
         self.send(page("Книги", body, "/books"))
 
     def book_read(self, q):
@@ -2475,38 +3167,57 @@ style="margin-top:8px">Кнопка</button></p>
         title = q.get("title", ["Книга"])[0]
         if not ia or not re.fullmatch(r"[A-Za-z0-9_\-]+", ia):
             raise ValueError("Некорректный идентификатор книги")
-        body = lead(title, "Онлайн-читалка Internet Archive. Управление страницами — внутри просмотрщика.")
-        body += (f'<div class="actions"><button class="btn sm" onclick="toggleBookFullscreen()">{icon("external")} На весь экран</button>'
-                 f'<a href="/books?q={esc(title)}" class="btn ghost sm">{icon("left")} К поиску</a></div>'
-                 f'<div class="book-frame-wrap"><iframe class="book-frame" src="https://archive.org/embed/{esc(ia)}?ui=full" '
-                 f'allowfullscreen loading="lazy"></iframe></div>'
-                 f'<p class="muted" style="text-align:center">{link("https://archive.org/details/" + ia, "Открыть на archive.org")}</p>')
+        body = lead(
+            title,
+            "Онлайн-читалка Internet Archive. Управление страницами — внутри просмотрщика.",
+        )
+        body += (
+            f'<div class="actions"><button class="btn sm" onclick="toggleBookFullscreen()">{icon("external")} На весь экран</button>'
+            f'<a href="/books?q={esc(title)}" class="btn ghost sm">{icon("left")} К поиску</a></div>'
+            f'<div class="book-frame-wrap"><iframe class="book-frame" src="https://archive.org/embed/{esc(ia)}?ui=full" '
+            f'allowfullscreen loading="lazy"></iframe></div>'
+            f'<p class="muted" style="text-align:center">{link("https://archive.org/details/" + ia, "Открыть на archive.org")}</p>'
+        )
         self.send(page(title, body, "/books"))
 
     def reader_search(self, q):
         query = q.get("q", [""])[0]
         year = q.get("year", [""])[0] or None
         status = q.get("status", [""])[0] or None
-        form = (f'<form class="search" action="/reader"><input name="q" value="{esc(query)}" placeholder="название">'
-                f'<select name="year"><option value="">любой год</option>' + "".join(
-                    f'<option value="{y}"{" selected" if str(y) == year else ""}>{y}</option>'
-                    for y in range(2026, 1999, -1)) + '</select><select name="status">'
-                '<option value="">любой статус</option>' + "".join(
-                    f'<option value="{s}"{" selected" if s == status else ""}>{s}</option>'
-                    for s in ("ONGOING", "COMPLETED", "HIATUS")) + '</select>'
-                f'<button class="btn sm">{icon("search")} Найти</button></form>')
-        body = lead("Читалка манги", "MangaDex: оригинал и переводы, продолжение с места, закладки, OCR страниц.", form)
-        body += ('<div class="bookmarks" id="read-progress"><h2 class="section">Продолжить чтение</h2>'
-                 '<div id="reading-progress"></div></div>'
-                 '<div class="bookmarks"><h2 class="section">Мои закладки</h2><div id="bookmarks-list"></div></div>')
+        form = (
+            f'<form class="search" action="/reader"><input name="q" value="{esc(query)}" placeholder="название">'
+            f'<select name="year"><option value="">любой год</option>'
+            + "".join(
+                f'<option value="{y}"{" selected" if str(y) == year else ""}>{y}</option>'
+                for y in range(2026, 1999, -1)
+            )
+            + '</select><select name="status">'
+            '<option value="">любой статус</option>'
+            + "".join(
+                f'<option value="{s}"{" selected" if s == status else ""}>{s}</option>'
+                for s in ("ONGOING", "COMPLETED", "HIATUS")
+            )
+            + "</select>"
+            f'<button class="btn sm">{icon("search")} Найти</button></form>'
+        )
+        body = lead(
+            "Читалка манги",
+            "MangaDex: оригинал и переводы, продолжение с места, закладки, OCR страниц.",
+            form,
+        )
+        body += (
+            '<div class="bookmarks" id="read-progress"><h2 class="section">Продолжить чтение</h2>'
+            '<div id="reading-progress"></div></div>'
+            '<div class="bookmarks"><h2 class="section">Мои закладки</h2><div id="bookmarks-list"></div></div>'
+        )
         rows = mangadex_search(query, 8, int(year) if year else None, status)
         if not query:
             body += '<h2 class="section">Популярное</h2>'
         for row in rows:
-            body += f"""<div class="result"><h3>{esc(row['title'])} {trans_buttons(row['title_japanese'] or row['title'])}</h3>
-<p class="muted">{esc(row['title_japanese'])} · {esc(row['status'] or '—')} · {row['year'] or '—'}</p>
-<p class="muted">{esc(', '.join(row.get('genres', [])))}</p><p>{esc((row['description'] or '')[:220])}</p>
-<p><a class="btn ghost sm" href="/read?id={row['id']}&title={quote(row['title'])}">{icon('reader')} Главы</a></p></div>"""
+            body += f"""<div class="result"><h3>{esc(row["title"])} {trans_buttons(row["title_japanese"] or row["title"])}</h3>
+<p class="muted">{esc(row["title_japanese"])} · {esc(row["status"] or "—")} · {row["year"] or "—"}</p>
+<p class="muted">{esc(", ".join(row.get("genres", [])))}</p><p>{esc((row["description"] or "")[:220])}</p>
+<p><a class="btn ghost sm" href="/read?id={row["id"]}&title={quote(row["title"])}">{icon("reader")} Главы</a></p></div>"""
         self.send(page("Читалка", body, "/reader"))
 
     def read(self, q):
@@ -2523,8 +3234,14 @@ style="margin-top:8px">Кнопка</button></p>
         try:
             manga = mangadex_manga(manga_id)
         except ApiError:
-            manga = {"title": query_title or f"Манга {manga_id[:8]}", "title_japanese": "",
-                     "status": None, "year": None, "genres": [], "description": ""}
+            manga = {
+                "title": query_title or f"Манга {manga_id[:8]}",
+                "title_japanese": "",
+                "status": None,
+                "year": None,
+                "genres": [],
+                "description": "",
+            }
         title = manga.get("title") or query_title or "Манга"
         jp_title = manga.get("title_japanese") or ""
 
@@ -2536,32 +3253,52 @@ style="margin-top:8px">Кнопка</button></p>
                 langs = []
             if lang not in langs:
                 langs = [lang, *langs]
-            labels = {"ja": "оригинал", "en": "EN", "ru": "RU", "es": "ES", "fr": "FR",
-                      "de": "DE", "pt": "PT", "it": "IT", "zh": "ZH", "ko": "KO"}
+            labels = {
+                "ja": "оригинал",
+                "en": "EN",
+                "ru": "RU",
+                "es": "ES",
+                "fr": "FR",
+                "de": "DE",
+                "pt": "PT",
+                "it": "IT",
+                "zh": "ZH",
+                "ko": "KO",
+            }
             tabs = "".join(
                 f'<a class="{"active" if l == lang else ""}" '
                 f'href="/read?id={esc(manga_id)}&lang={l}&title={quote(title)}">{labels.get(l, l.upper())}</a>'
-                for l in langs[:10])
-            body = lead(title, (jp_title + " · " if jp_title else "") +
-                        f"{esc(manga.get('status') or '—')} · {manga.get('year') or '—'} · глав: {len(chapters)}",
-                        search_form("/reader", "", "Найти другую мангу"))
+                for l in langs[:10]
+            )
+            body = lead(
+                title,
+                (jp_title + " · " if jp_title else "")
+                + f"{esc(manga.get('status') or '—')} · {manga.get('year') or '—'} · глав: {len(chapters)}",
+                search_form("/reader", "", "Найти другую мангу"),
+            )
             if manga.get("description"):
                 body += f'<p class="muted" style="max-width:760px;margin:0 auto 14px">{esc(manga["description"][:400])}</p>'
             body += f'<div class="tabs">{tabs}</div>'
             if not chapters:
-                body += ('<p class="muted" style="text-align:center">Нет глав на этом языке. '
-                         'Попробуйте оригинал или другой перевод.</p>')
+                body += (
+                    '<p class="muted" style="text-align:center">Нет глав на этом языке. '
+                    "Попробуйте оригинал или другой перевод.</p>"
+                )
             first = chapters[0] if chapters else None
             if first:
-                body += (f'<div class="actions" style="margin-bottom:14px"><a class="btn" '
-                         f'href="/read?id={esc(manga_id)}&chapter={esc(first["id"])}&lang={lang}">'
-                         f'{icon("reader")} Начать с главы {esc(first["chapter"])}</a></div>')
+                body += (
+                    f'<div class="actions" style="margin-bottom:14px"><a class="btn" '
+                    f'href="/read?id={esc(manga_id)}&chapter={esc(first["id"])}&lang={lang}">'
+                    f"{icon('reader')} Начать с главы {esc(first['chapter'])}</a></div>"
+                )
             rows = ""
             for c in chapters[:250]:
-                rows += (f'<a class="chapter-row" href="/read?id={esc(manga_id)}&chapter={esc(c["id"])}&lang={lang}">'
-                         f'<span class="chapter-num">{esc(c["chapter"])}</span>'
-                         f'<span class="chapter-title">{esc(c["title"] or "без названия")}</span>'
-                         f'<span class="muted">{c["pages"] or "?"} стр. · том {esc(c["volume"] or "—")}</span></a>')
+                rows += (
+                    f'<a class="chapter-row" href="/read?id={esc(manga_id)}&chapter={esc(c["id"])}&lang={lang}">'
+                    f'<span class="chapter-num">{esc(c["chapter"])}</span>'
+                    f'<span class="chapter-title">{esc(c["title"] or "без названия")}</span>'
+                    f'<span class="muted">{c["pages"] or "?"} стр. · том {esc(c["volume"] or "—")}</span></a>'
+                )
             body += f'<div class="chapter-list">{rows}</div>'
             return self.send(page(title, body, "/reader"))
 
@@ -2587,88 +3324,147 @@ style="margin-top:8px">Кнопка</button></p>
         prev_page = max(num - step, 1)
         next_page = min(num + step, pages["count"])
         current = pages["urls"][num - 1]
-        pair = pages["urls"][num:num + 1] if mode == "double" else []
-        bookmark = {"manga": manga_id, "title": title, "chapter": chapter_id,
-                    "chapter_label": label, "page": num}
-        progress = {"manga": manga_id, "title": title, "chapter": chapter_id,
-                    "chapterLabel": label, "page": num, "total": pages["count"], "lang": lang}
-        page_options = "".join(f'<option value="{i}"{" selected" if i == num else ""}>{i}</option>'
-                               for i in range(1, pages["count"] + 1))
+        pair = pages["urls"][num : num + 1] if mode == "double" else []
+        bookmark = {
+            "manga": manga_id,
+            "title": title,
+            "chapter": chapter_id,
+            "chapter_label": label,
+            "page": num,
+        }
+        progress = {
+            "manga": manga_id,
+            "title": title,
+            "chapter": chapter_id,
+            "chapterLabel": label,
+            "page": num,
+            "total": pages["count"],
+            "lang": lang,
+        }
+        page_options = "".join(
+            f'<option value="{i}"{" selected" if i == num else ""}>{i}</option>'
+            for i in range(1, pages["count"] + 1)
+        )
         chapter_options = "".join(
             f'<option value="/read?id={esc(manga_id)}&chapter={esc(c["id"])}&lang={lang}"'
-            f'{" selected" if c["id"] == chapter_id else ""}>гл. {esc(c["chapter"])}</option>'
-            for c in chapters[:250])
+            f"{' selected' if c['id'] == chapter_id else ''}>гл. {esc(c['chapter'])}</option>"
+            for c in chapters[:250]
+        )
         chapter_nav = (
-            (f'<a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(prev_chapter["id"])}&lang={lang}" '
-             f'title="Предыдущая глава">{icon("left")} гл. {esc(prev_chapter["chapter"])}</a>'
-             if prev_chapter else '<span class="muted">начало</span>')
-            + (f'<select onchange="if(this.value)location.href=this.value" aria-label="Глава">{chapter_options}</select>'
-               if chapters else "")
-            + (f'<a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(next_chapter["id"])}&lang={lang}" '
-               f'title="Следующая глава">гл. {esc(next_chapter["chapter"])} {icon("right")}</a>'
-               if next_chapter else '<span class="muted">конец</span>'))
-        jump = (f'<select onchange="if(this.value)location.href=this.value" aria-label="Страница">{page_options}</select>')
-        top = (f'<div class="reader-top">'
-               f'<a id="page-prev" href="{base}&page={prev_page}&mode={mode}">'
-               f'<button class="btn ghost sm">{icon("left")} Назад</button></a>'
-               f'<span class="muted">{num}{("–" + str(num + 1)) if pair else ""} / {pages["count"]}</span>'
-               f'<a id="page-next" href="{base}&page={next_page}&mode={mode}">'
-               f'<button class="btn ghost sm">Вперёд {icon("right")}</button></a>'
-               f'{jump}<button class="btn ghost sm" onclick="readerZoom(-120)" aria-label="Мельче">−</button>'
-               f'<button class="btn ghost sm" onclick="readerZoom(120)" aria-label="Крупнее">+</button>'
-               f'<button class="btn ghost sm" onclick="readerToggle(\'invert\')">Ночь</button>'
-               f'<button class="btn sm" onclick="saveBookmark()">{icon("bookmark")} Закладка</button>'
-               f'<button class="btn ghost sm" onclick="toggleTheater()">{icon("reader")} Театр (F)</button>'
-               f'<button class="btn ghost sm" onclick="toggleShortcuts()">Клавиши (?)</button>'
-               f'<button class="btn ghost sm" onclick="toggleFullscreen()">{icon("external")} Полный экран</button>'
-               f'<span id="bm-status" class="muted"></span></div>'
-               f'<div class="reader-bar"><i style="width:{100*num//max(pages["count"], 1)}%"></i></div>')
-        head = (f'<div class="reader-head"><div class="reader-title"><a href="/read?id={esc(manga_id)}&lang={lang}">'
-                f'{esc(title)}</a> <span class="muted">· гл. {esc(label)}</span>'
-                f'{speak_btn(jp_title or title)}</div>'
-                f'<div class="chapter-nav">{chapter_nav}</div></div>')
-        modes = (f'<div class="mode-row"><a class="{"active" if mode == "single" else ""}" href="{base}&mode=single">'
-                 f'страница</a><a class="{"active" if mode == "double" else ""}" href="{base}&mode=double">разворот</a>'
-                 f'<a class="{"active" if mode == "strip" else ""}" href="{base}&mode=strip">лента</a></div>')
+            (
+                f'<a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(prev_chapter["id"])}&lang={lang}" '
+                f'title="Предыдущая глава">{icon("left")} гл. {esc(prev_chapter["chapter"])}</a>'
+                if prev_chapter
+                else '<span class="muted">начало</span>'
+            )
+            + (
+                f'<select onchange="if(this.value)location.href=this.value" aria-label="Глава">{chapter_options}</select>'
+                if chapters
+                else ""
+            )
+            + (
+                f'<a class="btn ghost sm" href="/read?id={esc(manga_id)}&chapter={esc(next_chapter["id"])}&lang={lang}" '
+                f'title="Следующая глава">гл. {esc(next_chapter["chapter"])} {icon("right")}</a>'
+                if next_chapter
+                else '<span class="muted">конец</span>'
+            )
+        )
+        jump = f'<select onchange="if(this.value)location.href=this.value" aria-label="Страница">{page_options}</select>'
+        top = (
+            f'<div class="reader-top">'
+            f'<a id="page-prev" href="{base}&page={prev_page}&mode={mode}">'
+            f'<button class="btn ghost sm">{icon("left")} Назад</button></a>'
+            f'<span class="muted">{num}{("–" + str(num + 1)) if pair else ""} / {pages["count"]}</span>'
+            f'<a id="page-next" href="{base}&page={next_page}&mode={mode}">'
+            f'<button class="btn ghost sm">Вперёд {icon("right")}</button></a>'
+            f'{jump}<button class="btn ghost sm" onclick="readerZoom(-120)" aria-label="Мельче">−</button>'
+            f'<button class="btn ghost sm" onclick="readerZoom(120)" aria-label="Крупнее">+</button>'
+            f'<button class="btn ghost sm" onclick="readerToggle(\'invert\')">Ночь</button>'
+            f'<button class="btn sm" onclick="saveBookmark()">{icon("bookmark")} Закладка</button>'
+            f'<button class="btn ghost sm" onclick="toggleTheater()">{icon("reader")} Театр (F)</button>'
+            f'<button class="btn ghost sm" onclick="toggleShortcuts()">Клавиши (?)</button>'
+            f'<button class="btn ghost sm" onclick="toggleFullscreen()">{icon("external")} Полный экран</button>'
+            f'<span id="bm-status" class="muted"></span></div>'
+            f'<div class="reader-bar"><i style="width:{100 * num // max(pages["count"], 1)}%"></i></div>'
+        )
+        head = (
+            f'<div class="reader-head"><div class="reader-title"><a href="/read?id={esc(manga_id)}&lang={lang}">'
+            f'{esc(title)}</a> <span class="muted">· гл. {esc(label)}</span>'
+            f"{speak_btn(jp_title or title)}</div>"
+            f'<div class="chapter-nav">{chapter_nav}</div></div>'
+        )
+        modes = (
+            f'<div class="mode-row"><a class="{"active" if mode == "single" else ""}" href="{base}&mode=single">'
+            f'страница</a><a class="{"active" if mode == "double" else ""}" href="{base}&mode=double">разворот</a>'
+            f'<a class="{"active" if mode == "strip" else ""}" href="{base}&mode=strip">лента</a></div>'
+        )
         if mode == "strip":
-            imgs = "".join(f'<img src="/image?url={esc(u)}" loading="lazy" alt="страница {i}">'
-                           for i, u in enumerate(pages["urls"], 1))
+            imgs = "".join(
+                f'<img src="/image?url={esc(u)}" loading="lazy" alt="страница {i}">'
+                for i, u in enumerate(pages["urls"], 1)
+            )
             stage = f'<div class="reader-stage">{imgs}</div>'
         elif mode == "double":
-            second = (f'<img src="/image?url={esc(pair[0])}" alt="страница {num + 1}">' if pair else "")
-            stage = (f'<div class="reader-stage reader-pair"><figure><img id="reader-image" '
-                     f'src="/image?url={esc(current)}" data-ocr="/image?url={esc(current)}" alt="страница {num}">'
-                     f'<figcaption class="muted">{num}</figcaption></figure>'
-                     + (f'<figure>{second}<figcaption class="muted">{num + 1}</figcaption></figure>' if pair else "")
-                     + '</div>')
+            second = (
+                f'<img src="/image?url={esc(pair[0])}" alt="страница {num + 1}">'
+                if pair
+                else ""
+            )
+            stage = (
+                f'<div class="reader-stage reader-pair"><figure><img id="reader-image" '
+                f'src="/image?url={esc(current)}" data-ocr="/image?url={esc(current)}" alt="страница {num}">'
+                f'<figcaption class="muted">{num}</figcaption></figure>'
+                + (
+                    f'<figure>{second}<figcaption class="muted">{num + 1}</figcaption></figure>'
+                    if pair
+                    else ""
+                )
+                + "</div>"
+            )
         else:
-            stage = (f'<div class="reader-stage"><img id="reader-image" src="/image?url={esc(current)}" '
-                     f'data-ocr="/image?url={esc(current)}" alt="страница {num}"></div>')
-        tools = (f'<div class="actions reader-actions">'
-                 f'<a href="/download?url={esc(current)}&name=page-{num}.jpg" class="btn ghost sm">'
-                 f'{icon("download")} Скачать</a>'
-                 f'<button class="btn sm" onclick="ocrPage()">{icon("ocr")} OCR страницы</button>'
-                 f'<a class="btn ghost sm" href="{base}&mode=strip">Вся глава лентой</a></div>')
+            stage = (
+                f'<div class="reader-stage"><img id="reader-image" src="/image?url={esc(current)}" '
+                f'data-ocr="/image?url={esc(current)}" alt="страница {num}"></div>'
+            )
+        tools = (
+            f'<div class="actions reader-actions">'
+            f'<a href="/download?url={esc(current)}&name=page-{num}.jpg" class="btn ghost sm">'
+            f"{icon('download')} Скачать</a>"
+            f'<button class="btn sm" onclick="ocrPage()">{icon("ocr")} OCR страницы</button>'
+            f'<a class="btn ghost sm" href="{base}&mode=strip">Вся глава лентой</a></div>'
+        )
         panel = f"""<div class="panel reader-tools"><span class="tag">OCR и перевод</span>
 <p class="muted">Распознайте страницу или введите фразу — получите перевод, ромадзи и разбор слов.</p>
 <div class="search"><input id="panel-text" placeholder="Фраза со страницы"><button class="btn sm" onclick="translatePanel()">Перевести</button></div>
 <div id="panel-result" style="margin-top:10px"></div>
 <form method="post" action="/learn-text" style="margin-top:10px"><input type="hidden" name="text" id="ocr-vocab-text">
-<button class="btn ghost sm">{icon('plus')} Разобрать слова</button></form></div>"""
+<button class="btn ghost sm">{icon("plus")} Разобрать слова</button></form></div>"""
         preload = []
         for offset in range(1, 4):
             ahead = num + step * offset
             if ahead <= pages["count"]:
                 preload.append(f"/image?url={quote(pages['urls'][ahead - 1], safe='')}")
         if num > step:
-            preload.append(f"/image?url={quote(pages['urls'][num - step - 1], safe='')}")
-        preload_js = ("<script>[" + ",".join(f"'{esc(u)}'" for u in preload) +
-                      "].forEach(u=>{const i=new Image();i.src=u;});</script>") if preload else ""
-        body = (f'<span data-bookmark=\'{html.escape(json.dumps(bookmark), quote=True)}\'></span>'
-                f'<span data-progress=\'{html.escape(json.dumps(progress), quote=True)}\'></span>'
-                f'<div class="reader-shell">{head}{top}{modes}{stage}{tools}{top}{panel}{preload_js}</div>')
-        self.send(page(title, body, "/reader", ocr=True,
-                       focus=q.get("focus", [""])[0] == "1"))
+            preload.append(
+                f"/image?url={quote(pages['urls'][num - step - 1], safe='')}"
+            )
+        preload_js = (
+            (
+                "<script>["
+                + ",".join(f"'{esc(u)}'" for u in preload)
+                + "].forEach(u=>{const i=new Image();i.src=u;});</script>"
+            )
+            if preload
+            else ""
+        )
+        body = (
+            f"<span data-bookmark='{html.escape(json.dumps(bookmark), quote=True)}'></span>"
+            f"<span data-progress='{html.escape(json.dumps(progress), quote=True)}'></span>"
+            f'<div class="reader-shell">{head}{top}{modes}{stage}{tools}{top}{panel}{preload_js}</div>'
+        )
+        self.send(
+            page(title, body, "/reader", ocr=True, focus=q.get("focus", [""])[0] == "1")
+        )
 
     def learn_page(self, kind="", media_id="", text=""):
         source = ""
@@ -2676,7 +3472,9 @@ style="margin-top:8px">Кнопка</button></p>
             row = anilist_detail(int(media_id), kind)
             text = row["title_japanese"] or row["title"]
             source = f"{row['title']} ({text})"
-        body = lead("Обучение по тексту", "Морфологический разбор Janome и значения из Jisho.")
+        body = lead(
+            "Обучение по тексту", "Морфологический разбор Janome и значения из Jisho."
+        )
         if source:
             body += f'<p style="text-align:center" class="muted">Источник: {esc(source)}</p>'
         if text:
@@ -2694,8 +3492,9 @@ style="margin-top:8px">Кнопка</button></p>
             f'<span class="roma"> {esc(c.get("romaji") or reading_romaji(c.get("reading", "")))}</span>'
             f'{trans_buttons(c["word"])}<br><span class="muted">{esc(c.get("reading", ""))} · {esc(c.get("meaning", ""))}</span>'
             f'<div class="menu-row">{speak_btn(c.get("meaning") or c["word"])}{trans_buttons(c.get("meaning") or c["word"])}</div>'
-            f'{word_menu(c["word"], c.get("reading", ""), c.get("meaning", ""))}</div>'
-            for c in self.store.cards)
+            f"{word_menu(c['word'], c.get('reading', ''), c.get('meaning', ''))}</div>"
+            for c in self.store.cards
+        )
         saved = q.get("saved", [""])[0]
         exists = q.get("exists", [""])[0]
         tab = q.get("tab", ["manual"])[0]
@@ -2708,72 +3507,109 @@ style="margin-top:8px">Кнопка</button></p>
         else:
             notice = ""
         due = self.store.due()
-        check = "".join(
-            f'<div class="result"><div class="jp" style="font-size:26px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
-            f'<details><summary class="muted" style="cursor:pointer">Показать ответ</summary>'
-            f'<div class="roma">{esc(c.get("romaji") or reading_romaji(c.get("reading", "")))}</div>'
-            f'<p>{esc(c.get("reading", ""))} · {esc(c.get("meaning", ""))}</p></details>'
-            f'<form method="post" action="/review"><input type="hidden" name="word" value="{esc(c["word"])}">'
-            f'<button class="btn sm" name="quality" value="5">Знаю</button> '
-            f'<button class="btn ghost sm" name="quality" value="2">Повторить</button></form></div>'
-            for c in due) or '<p class="muted">На сегодня всё.</p>'
+        check = (
+            "".join(
+                f'<div class="result"><div class="jp" style="font-size:26px">{esc(c["word"])}{speak_btn(c["word"])}</div>'
+                f'<details><summary class="muted" style="cursor:pointer">Показать ответ</summary>'
+                f'<div class="roma">{esc(c.get("romaji") or reading_romaji(c.get("reading", "")))}</div>'
+                f"<p>{esc(c.get('reading', ''))} · {esc(c.get('meaning', ''))}</p></details>"
+                f'<form method="post" action="/review"><input type="hidden" name="word" value="{esc(c["word"])}">'
+                f'<button class="btn sm" name="quality" value="5">Знаю</button> '
+                f'<button class="btn ghost sm" name="quality" value="2">Повторить</button></form></div>'
+                for c in due
+            )
+            or '<p class="muted">На сегодня всё.</p>'
+        )
         body = lead("Карточки", "Создавайте, сохраняйте и проверяйте слова.")
-        body += (f'<div class="tabs">'
-                 + "".join(f'<button class="tab-view{" active" if t == tab else ""}" '
-                           f'onclick="switchView(\'{t}\',this)">{label}</button>'
-                           for t, label in (("manual", "Мои карточки"), ("generator", "Генератор"),
-                                            ("check", "Проверка"), ("data", "Данные"))) + '</div>')
-        body += f'<div class="view{" active" if tab == "manual" else ""}" id="view-manual">{notice}' + (rows or '<p class="muted">Пока пусто.</p>') + '</div>'
+        body += (
+            '<div class="tabs">'
+            + "".join(
+                f'<button class="tab-view{" active" if t == tab else ""}" '
+                f"onclick=\"switchView('{t}',this)\">{label}</button>"
+                for t, label in (
+                    ("manual", "Мои карточки"),
+                    ("generator", "Генератор"),
+                    ("check", "Проверка"),
+                    ("data", "Данные"),
+                )
+            )
+            + "</div>"
+        )
+        body += (
+            f'<div class="view{" active" if tab == "manual" else ""}" id="view-manual">{notice}'
+            + (rows or '<p class="muted">Пока пусто.</p>')
+            + "</div>"
+        )
         body += f"""<div class="view{" active" if tab == "generator" else ""}" id="view-generator"><div class="panel" style="max-width:760px;margin:auto">
 <h3>Новая карточка</h3><form method="post" action="/card">
 <input type="hidden" name="tab" value="generator">
 <input id="manual-word" name="word" placeholder="слово · 日本語" required>
 <input id="manual-reading" name="reading" placeholder="чтение · にほんご">
 <input id="manual-meaning" name="meaning" placeholder="перевод · language">
-<p><button class="btn sm">{icon('plus')} Сохранить</button></p></form>
+<p><button class="btn sm">{icon("plus")} Сохранить</button></p></form>
 <h3>Сгенерировать из текста</h3>
 <p class="muted">Вставьте японский текст — система выделит слова, чтения и значения. Отметьте нужные и сохраните.</p>
 <form method="post" action="/generate-cards"><textarea name="text" rows="4" style="width:100%" placeholder="私は日本語を勉強しています。"></textarea>
-<p><button class="btn sm">{icon('sparkle')} Сгенерировать</button></p></form></div></div>"""
+<p><button class="btn sm">{icon("sparkle")} Сгенерировать</button></p></form></div></div>"""
         body += f'<div class="view{" active" if tab == "check" else ""}" id="view-check"><h2 class="section">К повторению: {len(due)}</h2>{check}</div>'
-        body += (f'<div class="view{" active" if tab == "data" else ""}" id="view-data"><div class="panel" style="max-width:640px;margin:auto">'
-                 f'<h3>Экспорт и восстановление</h3><p><a href="/export.csv">CSV</a> · '
-                 f'<a href="/export.anki">Anki</a> · <a href="/export.json">JSON</a></p>'
-                 f'<p class="muted">Всего карточек: {len(self.store.cards)} · серия: {self.store.streak()} дн.</p>'
-                 f'<form method="post" action="/cards/import"><textarea name="data" rows="5" style="width:100%" '
-                 f'placeholder="Вставьте JSON, экспортированный ранее"></textarea>'
-                 f'<p><button class="btn sm">{icon("plus")} Импортировать</button></p></form></div></div>')
+        body += (
+            f'<div class="view{" active" if tab == "data" else ""}" id="view-data"><div class="panel" style="max-width:640px;margin:auto">'
+            f'<h3>Экспорт и восстановление</h3><p><a href="/export.csv">CSV</a> · '
+            f'<a href="/export.anki">Anki</a> · <a href="/export.json">JSON</a></p>'
+            f'<p class="muted">Всего карточек: {len(self.store.cards)} · серия: {self.store.streak()} дн.</p>'
+            f'<form method="post" action="/cards/import"><textarea name="data" rows="5" style="width:100%" '
+            f'placeholder="Вставьте JSON, экспортированный ранее"></textarea>'
+            f'<p><button class="btn sm">{icon("plus")} Импортировать</button></p></form></div></div>'
+        )
         self.send(page("Карточки", body, "/cards"))
 
     def generate_cards(self, text: str):
         rows = learn_vocab(text, 10)
         if not rows:
-            return self.send(page("Генератор карточек", lead("Генератор карточек", "Слова не найдены.") +
-                                  '<p style="text-align:center"><a href="/cards?tab=generator">Назад в генератор</a></p>', "/cards"))
+            return self.send(
+                page(
+                    "Генератор карточек",
+                    lead("Генератор карточек", "Слова не найдены.")
+                    + '<p style="text-align:center"><a href="/cards?tab=generator">Назад в генератор</a></p>',
+                    "/cards",
+                )
+            )
         fields = ""
         for row in rows:
             payload = html.escape(json.dumps(row, ensure_ascii=False), quote=True)
-            fields += (f'<div class="result"><label style="display:flex;gap:10px;align-items:flex-start">'
-                       f'<input type="checkbox" name="cards" value="{payload}" checked>'
-                       f'<span><b>{esc(row["word"])}</b> {speak_btn(row["word"])} '
-                       f'<span class="roma">{esc(row["romaji"])}</span><br>'
-                       f'<span class="muted">{esc(row["reading"])} · {esc(row["pos"])} · {esc(row["meaning"] or "—")}</span></span></label></div>')
+            fields += (
+                f'<div class="result"><label style="display:flex;gap:10px;align-items:flex-start">'
+                f'<input type="checkbox" name="cards" value="{payload}" checked>'
+                f"<span><b>{esc(row['word'])}</b> {speak_btn(row['word'])} "
+                f'<span class="roma">{esc(row["romaji"])}</span><br>'
+                f'<span class="muted">{esc(row["reading"])} · {esc(row["pos"])} · {esc(row["meaning"] or "—")}</span></span></label></div>'
+            )
         body = lead("Генератор карточек", "Отметьте слова и сохраните их в коллекцию.")
-        body += (f'<form method="post" action="/cards/bulk" style="max-width:780px;margin:auto">{fields}'
-                 f'<p style="text-align:center"><button class="btn">{icon("check")} Сохранить выбранные</button> '
-                 f'<a class="btn ghost" href="/cards">Отмена</a></p></form>')
+        body += (
+            f'<form method="post" action="/cards/bulk" style="max-width:780px;margin:auto">{fields}'
+            f'<p style="text-align:center"><button class="btn">{icon("check")} Сохранить выбранные</button> '
+            f'<a class="btn ghost" href="/cards">Отмена</a></p></form>'
+        )
         self.send(page("Генератор", body, "/cards"))
 
     def words(self, q):
         query = q.get("q", [""])[0]
-        rows = [(jp, reading, ru) for jp, reading, ru in quiz_engine.VOCAB
-                if not query or query.lower() in jp.lower() or query.lower() in ru.lower()]
-        body = lead("Слова N5", "Базовый словарь с меню действий для каждого слова.",
-                    search_form("/words", query, "найти слово"))
+        rows = [
+            (jp, reading, ru)
+            for jp, reading, ru in quiz_engine.VOCAB
+            if not query or query.lower() in jp.lower() or query.lower() in ru.lower()
+        ]
+        body = lead(
+            "Слова N5",
+            "Базовый словарь с меню действий для каждого слова.",
+            search_form("/words", query, "найти слово"),
+        )
         body += "".join(
             f'<div class="result"><h3>{esc(jp)} <span class="muted">{esc(reading)}</span>{speak_btn(jp)}</h3>'
             f'<div class="roma">{esc(reading_romaji(reading))} {trans_buttons(jp)}</div>'
-            f'<p>{esc(ru)}</p>{word_menu(jp, reading, ru)}</div>' for jp, reading, ru in rows)
+            f"<p>{esc(ru)}</p>{word_menu(jp, reading, ru)}</div>"
+            for jp, reading, ru in rows
+        )
         self.send(page("Слова", body, "/words"))
 
     def study(self, tag=""):
@@ -2781,21 +3617,31 @@ style="margin-top:8px">Кнопка</button></p>
         if tag:
             due = [c for c in due if tag in c.get("tags", [])]
         tags = self.store.tags()
-        chips = "".join(
-            f'<a class="{"active" if name == tag else ""}" '
-            f'href="/study{("?tag=" + quote(name)) if name else ""}">{esc(name)} ×{count}</a>'
-            for name, count in tags.items()) if tags else ""
-        body = lead("Повторение", f"{len(due)} карточек на сегодня" + (f" · тег «{esc(tag)}»" if tag else "") + ".")
+        chips = (
+            "".join(
+                f'<a class="{"active" if name == tag else ""}" '
+                f'href="/study{("?tag=" + quote(name)) if name else ""}">{esc(name)} ×{count}</a>'
+                for name, count in tags.items()
+            )
+            if tags
+            else ""
+        )
+        body = lead(
+            "Повторение",
+            f"{len(due)} карточек на сегодня"
+            + (f" · тег «{esc(tag)}»" if tag else "")
+            + ".",
+        )
         if chips:
             body += f'<div class="chips"><a class="{"active" if not tag else ""}" href="/study">все</a>{chips}</div>'
         if not due:
             body += '<p class="muted" style="text-align:center">На сегодня всё.</p>'
         for c in due:
-            body += f"""<div class="result"><div class="jp" style="font-size:28px">{esc(c['word'])}{speak_btn(c['word'])}</div>
+            body += f"""<div class="result"><div class="jp" style="font-size:28px">{esc(c["word"])}{speak_btn(c["word"])}</div>
 <details><summary class="muted" style="cursor:pointer">Показать ответ</summary>
-<div class="roma">{esc(c.get('romaji') or reading_romaji(c.get('reading', '')))}</div>
-<p>{esc(c.get('reading', ''))} · {esc(c.get('meaning', ''))} {trans_buttons(c['word'])}</p></details>
-<form method="post" action="/review"><input type="hidden" name="word" value="{esc(c['word'])}">
+<div class="roma">{esc(c.get("romaji") or reading_romaji(c.get("reading", "")))}</div>
+<p>{esc(c.get("reading", ""))} · {esc(c.get("meaning", ""))} {trans_buttons(c["word"])}</p></details>
+<form method="post" action="/review"><input type="hidden" name="word" value="{esc(c["word"])}">
 <button class="btn sm" name="quality" value="5">Знаю</button>
 <button class="btn ghost sm" name="quality" value="2">Повторить</button></form></div>"""
         self.send(page("Повторение", body, "/study"))
@@ -2803,13 +3649,13 @@ style="margin-top:8px">Кнопка</button></p>
     def stats(self):
         cards = self.store.cards
         body = lead("Статистика", "Ваш прогресс.")
-        body += f"""<div class="grid"><div class="card"><div class="ico">{icon('cards',24)}</div><h3>{len(cards)}</h3><p>карточек всего</p></div>
-<div class="card"><div class="ico">{icon('refresh',24)}</div><h3>{len(self.store.due())}</h3><p>на сегодня</p></div>
-<div class="card"><div class="ico">{icon('check',24)}</div><h3>{sum(c.get('box',0)>=3 for c in cards)}</h3><p>выучено</p></div>
-<div class="card"><div class="ico">{icon('star',24)}</div><h3>{self.store.streak()}</h3><p>дней подряд</p></div></div>
+        body += f"""<div class="grid"><div class="card"><div class="ico">{icon("cards", 24)}</div><h3>{len(cards)}</h3><p>карточек всего</p></div>
+<div class="card"><div class="ico">{icon("refresh", 24)}</div><h3>{len(self.store.due())}</h3><p>на сегодня</p></div>
+<div class="card"><div class="ico">{icon("check", 24)}</div><h3>{sum(c.get("box", 0) >= 3 for c in cards)}</h3><p>выучено</p></div>
+<div class="card"><div class="ico">{icon("star", 24)}</div><h3>{self.store.streak()}</h3><p>дней подряд</p></div></div>
 <div class="panel" style="max-width:640px;margin:24px auto"><h3>Цель на день</h3>
 <p class="muted">Сегодня повторено: {self.store.today_count()} из {self.store.goal}</p>
-<div class="progress"><i style="width:{min(100,100*self.store.today_count()//self.store.goal)}%"></i></div>
+<div class="progress"><i style="width:{min(100, 100 * self.store.today_count() // self.store.goal)}%"></i></div>
 <form method="post" action="/goal" class="search"><input name="goal" type="number" min="1" max="100" value="{self.store.goal}">
 <button class="btn sm">Изменить цель</button></form></div>
 <div class="panel" style="max-width:640px;margin:20px auto"><h3>История экзаменов</h3><div id="exam-history"></div></div>"""
@@ -2817,38 +3663,66 @@ style="margin-top:8px">Кнопка</button></p>
         peak = max((value for _, value in activity), default=0) or 1
         bars = "".join(
             f'<div class="bar-day" title="{iso}: {value}"><i style="height:{max(4, round(80 * value / peak))}%"></i>'
-            f'<span>{iso[8:]}</span></div>' for iso, value in activity)
-        body += (f'<div class="panel" style="max-width:640px;margin:20px auto"><h3>Активность за 14 дней</h3>'
-                 f'<div class="bars">{bars}</div>'
-                 f'<p class="muted">Всего на этой неделе: {sum(v for _, v in activity[-7:])} · '
-                 f'рекорд серии: {self.store.best_streak()} дн.</p></div>')
+            f"<span>{iso[8:]}</span></div>"
+            for iso, value in activity
+        )
+        body += (
+            f'<div class="panel" style="max-width:640px;margin:20px auto"><h3>Активность за 14 дней</h3>'
+            f'<div class="bars">{bars}</div>'
+            f'<p class="muted">Всего на этой неделе: {sum(v for _, v in activity[-7:])} · '
+            f"рекорд серии: {self.store.best_streak()} дн.</p></div>"
+        )
         upcoming = self.store.upcoming(7)
         if any(upcoming.values()):
-            rows = "".join(f'<div class="bookmark"><span>{day}</span><b>{count}</b></div>'
-                           for day, count in upcoming.items())
-            body += (f'<div class="panel" style="max-width:640px;margin:20px auto"><h3>Расписание повторений</h3>'
-                     f'{rows}</div>')
+            rows = "".join(
+                f'<div class="bookmark"><span>{day}</span><b>{count}</b></div>'
+                for day, count in upcoming.items()
+            )
+            body += (
+                f'<div class="panel" style="max-width:640px;margin:20px auto"><h3>Расписание повторений</h3>'
+                f"{rows}</div>"
+            )
         tags = self.store.tags()
         if tags:
-            body += ('<div class="panel" style="max-width:640px;margin:20px auto"><h3>Теги</h3>'
-                     '<div class="chips">' + "".join(f'<span class="tag">{esc(tag)} ×{count}</span>'
-                                                     for tag, count in tags.items()) + '</div></div>')
-        body += ('<p style="text-align:center"><a class="btn ghost" href="/mistakes">Дневник ошибок '
-                 f'({len(self.store.data.get("mistakes", []))})</a></p>')
+            body += (
+                '<div class="panel" style="max-width:640px;margin:20px auto"><h3>Теги</h3>'
+                '<div class="chips">'
+                + "".join(
+                    f'<span class="tag">{esc(tag)} ×{count}</span>'
+                    for tag, count in tags.items()
+                )
+                + "</div></div>"
+            )
+        body += (
+            '<p style="text-align:center"><a class="btn ghost" href="/mistakes">Дневник ошибок '
+            f"({len(self.store.data.get('mistakes', []))})</a></p>"
+        )
         self.send(page("Статистика", body, "/stats"))
 
     def facts(self, query=""):
-        categories = [("Культура Японии", "культура"), ("Японская кухня", "еда"),
-                      ("История Японии", "история"), ("География Японии", "география"),
-                      ("Японский язык", "язык")]
-        chips = "".join(f'<a class="{"active" if query == q else ""}" href="/facts?q={q}">{label}</a>'
-                        for q, label in categories)
-        body = lead("Япония", "Факты и статьи из Wikipedia.", search_form("/facts", query, "чайная церемония"))
+        categories = [
+            ("Культура Японии", "культура"),
+            ("Японская кухня", "еда"),
+            ("История Японии", "история"),
+            ("География Японии", "география"),
+            ("Японский язык", "язык"),
+        ]
+        chips = "".join(
+            f'<a class="{"active" if query == q else ""}" href="/facts?q={q}">{label}</a>'
+            for q, label in categories
+        )
+        body = lead(
+            "Япония",
+            "Факты и статьи из Wikipedia.",
+            search_form("/facts", query, "чайная церемония"),
+        )
         body += f'<div class="chips">{chips}</div>'
         if query:
             for row in search_topics(query, "ru", 6):
-                body += (f'<div class="result"><h3>{esc(row.get("title", ""))}</h3>'
-                         f'<p>{esc(row.get("extract", ""))}</p>{link(row.get("fullurl", "#"), "Wikipedia")}</div>')
+                body += (
+                    f'<div class="result"><h3>{esc(row.get("title", ""))}</h3>'
+                    f"<p>{esc(row.get('extract', ''))}</p>{link(row.get('fullurl', '#'), 'Wikipedia')}</div>"
+                )
         self.send(page("Япония", body, "/facts"))
 
     # --- site studio ----------------------------------------------------------
@@ -2861,36 +3735,77 @@ style="margin-top:8px">Кнопка</button></p>
         theme = q.get("theme", ["system"])[0]
         accent = q.get("accent", ["shu"])[0]
         density = q.get("density", ["comfortable"])[0]
+        layout = q.get("layout", ["editorial"])[0]
         characters = q.get("characters", ["12"])[0]
         raw_sections = q.get("sections", [""])[0]
-        chosen_sections = {part for part in raw_sections.split(",") if part} or set(sitegen.SECTIONS)
+        chosen_sections = {part for part in raw_sections.split(",") if part} or set(
+            sitegen.SECTIONS
+        )
 
         kind_options = "".join(
             f'<option value="{value}"{" selected" if value == subtype else ""}>{label}</option>'
-            for value, label in (("auto", "Авто: аниме, манга или факт"), ("anime", "Аниме"),
-                                 ("manga", "Манга"), ("fact", "Факт о Японии")))
+            for value, label in (
+                ("auto", "Авто: аниме, манга или факт"),
+                ("anime", "Аниме"),
+                ("manga", "Манга"),
+                ("fact", "Факт о Японии"),
+            )
+        )
         theme_options = "".join(
             f'<option value="{value}"{" selected" if value == theme else ""}>{label}</option>'
-            for value, label in (("system", "Как в системе"), ("light", "Светлая"), ("dark", "Тёмная")))
+            for value, label in (
+                ("system", "Как в системе"),
+                ("light", "Светлая"),
+                ("dark", "Тёмная"),
+                ("sepia", "Сепия"),
+                ("contrast", "Контраст"),
+            )
+        )
         density_options = "".join(
             f'<option value="{value}"{" selected" if value == density else ""}>{label}</option>'
-            for value, label in (("comfortable", "Комфортная"), ("compact", "Компактная")))
+            for value, label in (
+                ("comfortable", "Комфортная"),
+                ("compact", "Компактная"),
+                ("spacious", "Просторная"),
+            )
+        )
+        layout_options = "".join(
+            f'<option value="{value}"{" selected" if value == layout else ""}>{label}</option>'
+            for value, label in (
+                ("editorial", "Редакционный"),
+                ("minimal", "Минимальный"),
+                ("cinematic", "Кинематографичный"),
+                ("magazine", "Журнальный"),
+                ("brutalist", "Брутальный"),
+                ("zen", "Дзен"),
+            )
+        )
         character_options = "".join(
             f'<option value="{value}"{" selected" if str(value) == characters else ""}>{value}</option>'
-            for value in (8, 12, 18))
+            for value in (8, 12, 18)
+        )
         accent_inputs = "".join(
             f'<label class="studio-accent"><input type="radio" name="accent" value="{key}"'
             f'{" checked" if key == accent else ""}><i style="background:{color}"></i>'
-            f'{esc(sitegen.ACCENT_NAMES[key]["ru"])}</label>'
-            for key, color in sitegen.ACCENTS)
-        section_labels = (("about", "О произведении"), ("characters", "Персонажи"),
-                          ("staff", "Создатели"), ("gallery", "Галерея"),
-                          ("facts", "Факты и контекст"), ("recommendations", "Похожее"),
-                          ("relations", "Связи"), ("trailer", "Трейлер"), ("links", "Ссылки"))
+            f"{esc(sitegen.ACCENT_NAMES[key]['ru'])}</label>"
+            for key, color in sitegen.ACCENTS
+        )
+        section_labels = (
+            ("about", "О произведении"),
+            ("characters", "Персонажи"),
+            ("staff", "Создатели"),
+            ("gallery", "Галерея"),
+            ("facts", "Факты и контекст"),
+            ("recommendations", "Похожее"),
+            ("relations", "Связи"),
+            ("trailer", "Трейлер"),
+            ("links", "Ссылки"),
+        )
         section_inputs = "".join(
             f'<label><input type="checkbox" name="sections" value="{key}"'
-            f'{" checked" if key in chosen_sections else ""}> {label}</label>'
-            for key, label in section_labels)
+            f"{' checked' if key in chosen_sections else ''}> {label}</label>"
+            for key, label in section_labels
+        )
 
         style = """<style>
 .studio-row{display:flex;gap:10px;flex-wrap:wrap}
@@ -2923,6 +3838,7 @@ flex-wrap:wrap;margin-top:12px}
 </div>
 <div class="studio-grid">
 <label class="studio-field">Тема<select name="theme">{theme_options}</select></label>
+<label class="studio-field">Стиль<select name="layout">{layout_options}</select></label>
 <label class="studio-field">Плотность<select name="density">{density_options}</select></label>
 <label class="studio-field">Персонажей<select name="characters">{character_options}</select></label>
 <label class="studio-field">Акцент<div class="studio-accents">{accent_inputs}</div></label>
@@ -2930,6 +3846,7 @@ flex-wrap:wrap;margin-top:12px}
 <fieldset class="studio-sections"><legend>Разделы</legend>{section_inputs}</fieldset>
 <div class="studio-actions"><label><input type="checkbox" name="audio" value="1" checked>
  японская озвучка</label>
+<label><input type="checkbox" name="motion" value="1" checked> анимации</label>
 <div class="chips">
 <button type="button" class="btn ghost sm" data-preset="mini">Мини</button>
 <button type="button" class="btn ghost sm" data-preset="standard">Стандарт</button>
@@ -2951,14 +3868,19 @@ var btn=form.querySelector('button[type="submit"]');
 if(btn){btn.disabled=true;btn.innerHTML='Собираю сайт…';}});}
 })();</script>"""
 
-        body = lead("Студия сайтов",
-                    "Аниме, манга или факт о Японии — готовый фан-сайт на русском, английском "
-                    "и японском, с фото, персонажами, создателями и японской озвучкой.", form)
+        body = lead(
+            "Студия сайтов",
+            "Аниме, манга или факт о Японии — готовый фан-сайт на русском, английском "
+            "и японском, с фото, персонажами, создателями и японской озвучкой.",
+            form,
+        )
         if error:
             body += f'<p class="notice warn">{esc(error)}</p>'
-        body += ('<p class="muted small" style="margin:0 0 20px">Данные собираются из AniList и '
-                 'Wikipedia. Настройте тему, акцент, плотность и разделы — всё попадёт в готовый сайт. '
-                 'Сбор занимает до минуты.</p>')
+        body += (
+            '<p class="muted small" style="margin:0 0 20px">Данные собираются из AniList и '
+            "Wikipedia. Настройте тему, акцент, плотность и разделы — всё попадёт в готовый сайт. "
+            "Сбор занимает до минуты.</p>"
+        )
 
         manifest = sitegen.read_manifest(slug) if slug else {}
         if manifest:
@@ -2966,77 +3888,109 @@ if(btn){btn.disabled=true;btn.innerHTML='Собираю сайт…';}});}
             lang_links = "".join(
                 f'<a class="btn ghost sm" href="/studio/files/{slug}/{pages.get(code, "index.html")}" '
                 f'target="_blank" rel="noreferrer">{sitegen.LANG_LABEL[code]} · '
-                f'{sitegen.LANG_TITLE[code]}</a>' for code in sitegen.LANGS if pages.get(code))
+                f"{sitegen.LANG_TITLE[code]}</a>"
+                for code in sitegen.LANGS
+                if pages.get(code)
+            )
             preview_tabs = "".join(
                 f'<button type="button" class="btn ghost sm{" active" if code == "ru" else ""}" '
                 f'data-preview="{pages.get(code)}">{sitegen.LANG_LABEL[code]}</button>'
-                for code in sitegen.LANGS if pages.get(code))
+                for code in sitegen.LANGS
+                if pages.get(code)
+            )
             titles = manifest.get("title") or {}
-            name = (titles.get("ru") or titles.get("english") or titles.get("native")
-                    or manifest.get("query") or "Сайт")
-            kind_label = {"anime": "аниме", "manga": "манга", "fact": "факт о Японии"}.get(
-                manifest.get("kind"), "сайт")
+            name = (
+                titles.get("ru")
+                or titles.get("english")
+                or titles.get("native")
+                or manifest.get("query")
+                or "Сайт"
+            )
+            kind_label = {
+                "anime": "аниме",
+                "manga": "манга",
+                "fact": "факт о Японии",
+            }.get(manifest.get("kind"), "сайт")
             settings = manifest.get("options") or {}
             sections_count = len(settings.get("sections") or [])
-            meta = (f"{kind_label} · {manifest.get('characters', 0)} персонажей · "
-                    f"{manifest.get('staff', 0)} создателей · {sections_count} разделов · "
-                    f"{manifest.get('generated', '')[:10]}")
-            body += (f'<div class="panel" style="margin-bottom:20px">'
-                     f'<div style="display:flex;justify-content:space-between;align-items:flex-start;'
-                     f'gap:16px;flex-wrap:wrap"><div><span class="tag">готовый сайт</span>'
-                     f'<h3 style="margin:6px 0 0">{esc(name)}</h3>'
-                     f'<p class="muted small">{esc(meta)}</p></div>'
-                     f'<div class="actions" style="justify-content:flex-start">'
-                     f'<a class="btn sm" href="/studio/files/{slug}/index.html" target="_blank" '
-                     f'rel="noreferrer">{icon("external")} Открыть</a>'
-                     f'<a class="btn ghost sm" href="/studio/download/{slug}">'
-                     f'{icon("download")} Скачать ZIP</a></div></div>'
-                     f'<div class="chips" style="margin:16px 0 8px">{preview_tabs}{lang_links}</div>'
-                     f'<iframe id="studio-preview" src="/studio/files/{slug}/index.html" '
-                     f'title="Предпросмотр сайта" loading="lazy" style="width:100%;height:72vh;'
-                     f'min-height:420px;border:1px solid var(--line);border-radius:var(--radius);'
-                     f'background:#fff"></iframe></div>')
-            body += (f'<script>(function(){{document.querySelectorAll("[data-preview]").forEach('
-                     f'function(btn){{btn.addEventListener("click",function(){{'
-                     f'document.querySelectorAll("[data-preview]").forEach(function(other){{'
-                     f'other.classList.remove("active");}});btn.classList.add("active");'
-                     f'var frame=document.getElementById("studio-preview");'
-                     f'if(frame){{frame.src="/studio/files/{slug}/"+btn.getAttribute("data-preview");}}'
-                     f'}});}});}})();</script>')
-            body += ('<div class="grid">'
-                     f'<div class="card"><div class="ico">{icon("globe", 24)}</div>'
-                     '<h3>Три локали</h3><p>Русская, английская и японская страницы с общим оформлением.</p></div>'
-                     f'<div class="card"><div class="ico">{icon("headphones", 24)}</div>'
-                     '<h3>Японская озвучка</h3><p>Название и описание читает синтез речи — прямо в браузере.</p></div>'
-                     f'<div class="card"><div class="ico">{icon("download", 24)}</div>'
-                     '<h3>Портативная папка</h3><p>ZIP открывается локально: ни сервера, ни сборки.</p></div></div>')
+            meta = (
+                f"{kind_label} · {manifest.get('characters', 0)} персонажей · "
+                f"{manifest.get('staff', 0)} создателей · {sections_count} разделов · "
+                f"{manifest.get('generated', '')[:10]}"
+            )
+            body += (
+                f'<div class="panel" style="margin-bottom:20px">'
+                f'<div style="display:flex;justify-content:space-between;align-items:flex-start;'
+                f'gap:16px;flex-wrap:wrap"><div><span class="tag">готовый сайт</span>'
+                f'<h3 style="margin:6px 0 0">{esc(name)}</h3>'
+                f'<p class="muted small">{esc(meta)}</p></div>'
+                f'<div class="actions" style="justify-content:flex-start">'
+                f'<a class="btn sm" href="/studio/files/{slug}/index.html" target="_blank" '
+                f'rel="noreferrer">{icon("external")} Открыть</a>'
+                f'<a class="btn ghost sm" href="/studio/download/{slug}">'
+                f"{icon('download')} Скачать ZIP</a></div></div>"
+                f'<div class="chips" style="margin:16px 0 8px">{preview_tabs}{lang_links}</div>'
+                f'<iframe id="studio-preview" src="/studio/files/{slug}/index.html" '
+                f'title="Предпросмотр сайта" loading="lazy" style="width:100%;height:72vh;'
+                f"min-height:420px;border:1px solid var(--line);border-radius:var(--radius);"
+                f'background:#fff"></iframe></div>'
+            )
+            body += (
+                f'<script>(function(){{document.querySelectorAll("[data-preview]").forEach('
+                f'function(btn){{btn.addEventListener("click",function(){{'
+                f'document.querySelectorAll("[data-preview]").forEach(function(other){{'
+                f'other.classList.remove("active");}});btn.classList.add("active");'
+                f'var frame=document.getElementById("studio-preview");'
+                f'if(frame){{frame.src="/studio/files/{slug}/"+btn.getAttribute("data-preview");}}'
+                f"}});}});}})();</script>"
+            )
+            body += (
+                '<div class="grid">'
+                f'<div class="card"><div class="ico">{icon("globe", 24)}</div>'
+                "<h3>Три локали</h3><p>Русская, английская и японская страницы с общим оформлением.</p></div>"
+                f'<div class="card"><div class="ico">{icon("headphones", 24)}</div>'
+                "<h3>Японская озвучка</h3><p>Название и описание читает синтез речи — прямо в браузере.</p></div>"
+                f'<div class="card"><div class="ico">{icon("download", 24)}</div>'
+                "<h3>Портативная папка</h3><p>ZIP открывается локально: ни сервера, ни сборки.</p></div></div>"
+            )
         else:
             if slug:
-                body += ('<p class="notice warn">Сайт не найден — возможно, кэш очищен. '
-                         'Соберите его заново.</p>')
-            body += ('<div class="grid">'
-                     f'<div class="card"><div class="ico">{icon("sparkle", 24)}</div>'
-                     '<h3>Что собирается</h3><p>Обложка, синопсис, персонажи с биографиями и сэйю, создатели, рейтинги, галерея и ссылки.</p></div>'
-                     f'<div class="card"><div class="ico">{icon("globe", 24)}</div>'
-                     '<h3>Локализация</h3><p>Wikipedia даёт тексты на трёх языках; недостающее переводится с пометкой.</p></div>'
-                     f'<div class="card"><div class="ico">{icon("volume", 24)}</div>'
-                     '<h3>Озвучка</h3><p>Японские название и описание сохраняются в MP3 рядом с сайтом.</p></div></div>')
+                body += (
+                    '<p class="notice warn">Сайт не найден — возможно, кэш очищен. '
+                    "Соберите его заново.</p>"
+                )
+            body += (
+                '<div class="grid">'
+                f'<div class="card"><div class="ico">{icon("sparkle", 24)}</div>'
+                "<h3>Что собирается</h3><p>Обложка, синопсис, персонажи с биографиями и сэйю, создатели, рейтинги, галерея и ссылки.</p></div>"
+                f'<div class="card"><div class="ico">{icon("globe", 24)}</div>'
+                "<h3>Локализация</h3><p>Wikipedia даёт тексты на трёх языках; недостающее переводится с пометкой.</p></div>"
+                f'<div class="card"><div class="ico">{icon("volume", 24)}</div>'
+                "<h3>Озвучка</h3><p>Японские название и описание сохраняются в MP3 рядом с сайтом.</p></div></div>"
+            )
 
         recent = sitegen.list_sites(6)
         if recent:
             body += '<h2 class="section">Недавние сайты</h2><div class="grid">'
             for item in recent:
                 item_titles = item.get("title") or {}
-                item_name = (item_titles.get("ru") or item_titles.get("english")
-                             or item_titles.get("native") or item.get("query") or "Сайт")
+                item_name = (
+                    item_titles.get("ru")
+                    or item_titles.get("english")
+                    or item_titles.get("native")
+                    or item.get("query")
+                    or "Сайт"
+                )
                 item_slug = item.get("slug") or ""
-                body += (f'<div class="card"><span class="tag">{esc(item.get("kind") or "сайт")}</span>'
-                         f'<h3>{esc(item_name)}</h3>'
-                         f'<p class="muted small">{esc(str(item.get("generated") or "")[:10])}</p>'
-                         f'<div class="actions" style="justify-content:flex-start">'
-                         f'<a class="btn ghost sm" href="/studio?slug={quote(item_slug)}">Открыть</a>'
-                         f'<a class="btn ghost sm" href="/studio/download/{quote(item_slug)}">ZIP</a></div></div>')
-            body += '</div>'
+                body += (
+                    f'<div class="card"><span class="tag">{esc(item.get("kind") or "сайт")}</span>'
+                    f"<h3>{esc(item_name)}</h3>"
+                    f'<p class="muted small">{esc(str(item.get("generated") or "")[:10])}</p>'
+                    f'<div class="actions" style="justify-content:flex-start">'
+                    f'<a class="btn ghost sm" href="/studio?slug={quote(item_slug)}">Открыть</a>'
+                    f'<a class="btn ghost sm" href="/studio/download/{quote(item_slug)}">ZIP</a></div></div>'
+                )
+            body += "</div>"
         self.send(page("Студия сайтов", body + script, "/studio"))
 
     def studio_build(self, data):
@@ -3047,9 +4001,11 @@ if(btn){btn.disabled=true;btn.innerHTML='Собираю сайт…';}});}
             "theme": data.get("theme", ["system"])[0],
             "accent": data.get("accent", ["shu"])[0],
             "density": data.get("density", ["comfortable"])[0],
+            "layout": data.get("layout", ["editorial"])[0],
             "characters": data.get("characters", ["12"])[0],
             "sections": data.get("sections", []),
             "audio": audio,
+            "motion": data.get("motion", [""])[0] in {"1", "on", "true"},
         }
         if not query:
             return self.redirect("/studio?error=" + quote("Укажите тему сайта."))
@@ -3061,33 +4017,53 @@ if(btn){btn.disabled=true;btn.innerHTML='Собираю сайт…';}});}
             return self.redirect("/studio?error=" + quote(str(exc), safe=""))
         except Exception as exc:
             LOGGER.exception("Site generation failed")
-            return self.redirect("/studio?error=" + quote("Не удалось собрать сайт: " + str(exc), safe=""))
+            return self.redirect(
+                "/studio?error="
+                + quote("Не удалось собрать сайт: " + str(exc), safe="")
+            )
         self.redirect("/studio?slug=" + quote(result["slug"]))
 
     def studio_file(self, path):
-        rest = unquote(path[len("/studio/files/"):])
+        rest = unquote(path[len("/studio/files/") :])
         slug, _, relative = rest.partition("/")
         try:
             target = sitegen.site_file(slug, relative or "index.html")
         except FileNotFoundError:
-            return self.send(page("404", lead("Файл не найден", "Соберите сайт заново из студии.")), 404)
+            return self.send(
+                page("404", lead("Файл не найден", "Соберите сайт заново из студии.")),
+                404,
+            )
         except ValueError:
             return self.send(page("Ошибка", lead("Недопустимый путь")), 400)
         mime, _encoding = mimetypes.guess_type(target.name)
         mime = mime or "application/octet-stream"
-        if mime.startswith("text/") or mime in {"application/javascript", "application/json",
-                                                "image/svg+xml"}:
+        if mime.startswith("text/") or mime in {
+            "application/javascript",
+            "application/json",
+            "image/svg+xml",
+        }:
             mime += "; charset=utf-8"
-        self.send(target.read_bytes(), 200, mime,
-                  {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+        self.send(
+            target.read_bytes(),
+            200,
+            mime,
+            {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"},
+        )
 
     def studio_download(self, slug):
         try:
             archive = sitegen.site_zip(slug)
         except (FileNotFoundError, ValueError):
-            return self.send(page("404", lead("Сайт не найден", "Соберите его заново из студии.")), 404)
-        self.send(archive.read_bytes(), 200, "application/zip",
-                  {"Content-Disposition": f'attachment; filename="{slug}.zip"'})
+            return self.send(
+                page("404", lead("Сайт не найден", "Соберите его заново из студии.")),
+                404,
+            )
+        self.send(
+            archive.read_bytes(),
+            200,
+            "application/zip",
+            {"Content-Disposition": f'attachment; filename="{slug}.zip"'},
+        )
 
     def tts(self, q):
         text = q.get("q", [""])[0].strip()
@@ -3095,34 +4071,66 @@ if(btn){btn.disabled=true;btn.innerHTML='Собираю сайт…';}});}
         try:
             data = tts_audio(text, slow=slow)
         except ApiError as exc:
-            return self.send(json.dumps({"error": str(exc)}, ensure_ascii=False).encode(), 502, "application/json")
+            return self.send(
+                json.dumps({"error": str(exc)}, ensure_ascii=False).encode(),
+                502,
+                "application/json",
+            )
         self.send(data, 200, "audio/mpeg", {"Cache-Control": "public, max-age=86400"})
 
     def api_translate(self, q):
         text = q.get("q", [""])[0].strip()
         if not text:
-            return self.send(json.dumps({"error": "Пустой запрос"}).encode(), 400, "application/json")
+            return self.send(
+                json.dumps({"error": "Пустой запрос"}).encode(), 400, "application/json"
+            )
         try:
             source = detect_language(text)
             target = q.get("to", ["ru" if source == "ja" else "ja"])[0]
             result = translate(text, source, target)
-            payload = {"result": result, "source": source, "target": target,
-                       "romaji": phrase_romaji(result) if target == "ja" else ""}
-            self.send(json.dumps(payload, ensure_ascii=False).encode(), 200, "application/json")
+            payload = {
+                "result": result,
+                "source": source,
+                "target": target,
+                "romaji": phrase_romaji(result) if target == "ja" else "",
+            }
+            self.send(
+                json.dumps(payload, ensure_ascii=False).encode(),
+                200,
+                "application/json",
+            )
         except ApiError as exc:
-            self.send(json.dumps({"error": str(exc)}, ensure_ascii=False).encode(), 502, "application/json")
+            self.send(
+                json.dumps({"error": str(exc)}, ensure_ascii=False).encode(),
+                502,
+                "application/json",
+            )
 
     def download(self, q):
         url = q.get("url", [""])[0]
         if not is_allowed_image_url(url):
             raise ValueError("Скачивание только с AniList, MangaDex и публичных CDN")
         data = fetch_bytes(url)
-        name = "".join(c for c in q.get("name", ["download.jpg"])[0] if c.isalnum() or c in "-_.")[:80] or "download.jpg"
-        self.send(data, 200, "image/jpeg", {"Content-Disposition": f'attachment; filename="{name}"'})
+        name = (
+            "".join(
+                c
+                for c in q.get("name", ["download.jpg"])[0]
+                if c.isalnum() or c in "-_."
+            )[:80]
+            or "download.jpg"
+        )
+        self.send(
+            data,
+            200,
+            "image/jpeg",
+            {"Content-Disposition": f'attachment; filename="{name}"'},
+        )
 
 
 def serve(host: str = "127.0.0.1", port: int = 8765):
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s")
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s — %(message)s"
+    )
     LOGGER.info("Starting web server on http://%s:%s", host, port)
     server = ThreadingHTTPServer((host, port), Handler)
     try:

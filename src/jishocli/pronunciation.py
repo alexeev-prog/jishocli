@@ -66,39 +66,81 @@ def analyze(text: str) -> dict:
     items = []
     previous = ""
     for mora in morae(text):
-        items.append({"mora": mora, "romaji": _romaji(mora, previous), "kind": _kind(mora)})
+        items.append(
+            {"mora": mora, "romaji": _romaji(mora, previous), "kind": _kind(mora)}
+        )
         if is_kana(mora[0]) or mora == "ー":
             previous = mora
     count = mora_count(text)
     warnings = []
     if any(item["kind"] == "long" for item in items):
-        warnings.append("ー или долгая гласная: тяните звук на одну мору, иначе смысл меняется.")
+        warnings.append(
+            "ー или долгая гласная: тяните звук на одну мору, иначе смысл меняется."
+        )
     if any(item["kind"] == "pause" for item in items):
         warnings.append("っ: короткая пауза перед согласным, а не удвоение звука.")
     if any(item["kind"] == "n" for item in items):
-        warnings.append("ん: отдельная мора; перед б/п/м звучит ближе к [m], перед г/к — к [ŋ].")
+        warnings.append(
+            "ん: отдельная мора; перед б/п/м звучит ближе к [m], перед г/к — к [ŋ]."
+        )
     return {"text": text, "items": items, "count": count, "warnings": warnings}
 
 
 MINIMAL_PAIRS = [
-    {"a": "おばさん", "ra": "obasan", "ma": "тётя",
-     "b": "おばあさん", "rb": "obaasan", "mb": "бабушка",
-     "why": "Долгая あ добавляет мору и меняет слово."},
-    {"a": "きて", "ra": "kite", "ma": "приходи",
-     "b": "きって", "rb": "kitte", "mb": "марка",
-     "why": "小さい っ — пауза перед согласным."},
-    {"a": "ここ", "ra": "koko", "ma": "здесь",
-     "b": "こうこう", "rb": "koukou", "mb": "старшая школа",
-     "why": "Долгая お меняет длину и смысл."},
-    {"a": "ビル", "ra": "biru", "ma": "здание",
-     "b": "ビール", "rb": "biiru", "mb": "пиво",
-     "why": "В катакане долготу показывает знак ー."},
-    {"a": "かこ", "ra": "kako", "ma": "прошлое",
-     "b": "かっこ", "rb": "kakko", "mb": "скобка / вид",
-     "why": "っ создаёт паузу и меняет слово."},
-    {"a": "しゅじん", "ra": "shujin", "ma": "муж (свой)",
-     "b": "しゅうじん", "rb": "shuujin", "mb": "заключённый",
-     "why": "Долгота после ゅ — отдельная мора."},
+    {
+        "a": "おばさん",
+        "ra": "obasan",
+        "ma": "тётя",
+        "b": "おばあさん",
+        "rb": "obaasan",
+        "mb": "бабушка",
+        "why": "Долгая あ добавляет мору и меняет слово.",
+    },
+    {
+        "a": "きて",
+        "ra": "kite",
+        "ma": "приходи",
+        "b": "きって",
+        "rb": "kitte",
+        "mb": "марка",
+        "why": "小さい っ — пауза перед согласным.",
+    },
+    {
+        "a": "ここ",
+        "ra": "koko",
+        "ma": "здесь",
+        "b": "こうこう",
+        "rb": "koukou",
+        "mb": "старшая школа",
+        "why": "Долгая お меняет длину и смысл.",
+    },
+    {
+        "a": "ビル",
+        "ra": "biru",
+        "ma": "здание",
+        "b": "ビール",
+        "rb": "biiru",
+        "mb": "пиво",
+        "why": "В катакане долготу показывает знак ー.",
+    },
+    {
+        "a": "かこ",
+        "ra": "kako",
+        "ma": "прошлое",
+        "b": "かっこ",
+        "rb": "kakko",
+        "mb": "скобка / вид",
+        "why": "っ создаёт паузу и меняет слово.",
+    },
+    {
+        "a": "しゅじん",
+        "ra": "shujin",
+        "ma": "муж (свой)",
+        "b": "しゅうじん",
+        "rb": "shuujin",
+        "mb": "заключённый",
+        "why": "Долгота после ゅ — отдельная мора.",
+    },
 ]
 
 PITCH_WORDS = [

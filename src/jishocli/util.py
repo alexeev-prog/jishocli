@@ -90,8 +90,10 @@ class DiskCache:
         path = self._path(key)
         tmp = path.with_suffix(".tmp")
         try:
-            tmp.write_text(json.dumps({"key": key, "value": value}, ensure_ascii=False),
-                           encoding="utf-8")
+            tmp.write_text(
+                json.dumps({"key": key, "value": value}, ensure_ascii=False),
+                encoding="utf-8",
+            )
             tmp.replace(path)
         except OSError:
             pass
@@ -110,6 +112,7 @@ class DiskCache:
 @lru_cache(maxsize=8192)
 def _romaji_cached(text: str) -> str:
     from .romaji import reading_romaji
+
     return reading_romaji(text)
 
 
@@ -140,7 +143,9 @@ def parallel_map(func, items, workers: int = 6) -> list:
 
 
 def is_kanji(char: str) -> bool:
-    return len(char) == 1 and ("\u4e00" <= char <= "\u9fff" or "\u3400" <= char <= "\u4dbf")
+    return len(char) == 1 and (
+        "\u4e00" <= char <= "\u9fff" or "\u3400" <= char <= "\u4dbf"
+    )
 
 
 def kanji_in(text: str) -> list[str]:
@@ -152,7 +157,9 @@ def kanji_in(text: str) -> list[str]:
 
 
 def is_kana(char: str) -> bool:
-    return len(char) == 1 and ("\u3041" <= char <= "\u3096" or "\u30a1" <= char <= "\u30fa")
+    return len(char) == 1 and (
+        "\u3041" <= char <= "\u3096" or "\u30a1" <= char <= "\u30fa"
+    )
 
 
 def shorten(text: str, width: int = 120) -> str:
