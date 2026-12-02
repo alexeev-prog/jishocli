@@ -1,6 +1,6 @@
 [project]
 name = "jishocli"
-version = "0.8.0"
+version = "0.9.0"
 description = "A friendly terminal Japanese dictionary and study companion powered by Jisho"
 readme = "README.md"
 authors = [

@@ -23,7 +23,7 @@ from .romaji import phrase_romaji, reading_romaji
 from .course import COURSES, course_by_id, course_progress, complete, get_lesson
 from . import exam as exam_engine
 from . import quiz as quiz_engine
-from . import kana
+from . import kana, sitegen
 from .quiz import daily_word
 from .util import data_dir, dir_size, human_bytes, is_kanji, parallel_map
 from .tips import TIPS
@@ -34,7 +34,7 @@ BOLD = "\033[1m"
 if not sys.stdout.isatty() or "NO_COLOR" in os.environ:
     BLUE = GREEN = YELLOW = DIM = RESET = BOLD = ""
 
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 
 
 
@@ -119,6 +119,12 @@ def _parser() -> argparse.ArgumentParser:
     say = sub.add_parser("speak", help="сохранить японскую озвучку в MP3")
     say.add_argument("text"); say.add_argument("--out", default="speech.mp3")
     say.add_argument("--slow", action="store_true", help="замедленная запись (для тренировки)")
+    st = sub.add_parser("site", help="собрать фан-сайт об аниме, манге или факте Японии (ru/en/ja)")
+    st.add_argument("query")
+    st.add_argument("--kind", choices=["auto", "anime", "manga", "fact"], default="auto")
+    st.add_argument("-o", "--out", metavar="DIR", help="папка для сайта; по умолчанию — новая в текущем каталоге")
+    st.add_argument("--no-audio", action="store_true", help="без японской озвучки")
+    st.add_argument("--zip", action="store_true", help="упаковать результат в ZIP")
     web = sub.add_parser("web", help="запустить веб-интерфейс")
     web.add_argument("--host", default="127.0.0.1"); web.add_argument("--port", type=int, default=8765)
     web.add_argument("--proxy", help="HTTP(S) proxy, например http://127.0.0.1:8080")
@@ -868,6 +874,29 @@ def cmd_version() -> None:
     print(f"Python {platform.python_version()} · {platform.system()} {platform.release()}")
     print(f"Данные: {data_dir()}")
 
+
+def cmd_site(args) -> None:
+    manifest = sitegen.generate(args.query, args.kind, out_dir=args.out,
+                                audio=not args.no_audio, use_cache=False)
+    titles = manifest.get("title") or {}
+    name = titles.get("ru") or titles.get("english") or titles.get("native") or args.query
+    kind = {"anime": "аниме", "manga": "манга", "fact": "факт о Японии"}.get(
+        manifest.get("kind"), "сайт")
+    print(f"{BOLD}{name}{RESET}")
+    print(f"{kind} · {len(manifest.get('languages', []))} языка · "
+          f"{manifest.get('characters', 0)} персонажей · {manifest.get('staff', 0)} создателей")
+    print(f"Папка: {manifest['dir']}")
+    print(f"Открыть: {Path(manifest['dir']) / 'index.html'}")
+    if manifest.get("audio"):
+        print("Японская озвучка: audio/title.mp3, audio/intro.mp3")
+    elif not args.no_audio:
+        print("Озвучка не создана: сервис синтеза речи недоступен.")
+    if args.zip:
+        folder = Path(manifest["dir"])
+        archive = Path(str(folder) + ".zip")
+        sitegen.zip_folder(folder, archive)
+        print(f"ZIP: {archive}")
+
 def main(argv: list[str] | None = None) -> None:
     args = _parser().parse_args(argv)
     if not args.command: _parser().print_help(); return
@@ -998,6 +1027,8 @@ def main(argv: list[str] | None = None) -> None:
             data = tts_audio(args.text, slow=args.slow)
             Path(args.out).write_bytes(data)
             print(f"Озвучка сохранена: {args.out} ({len(data) // 1024} КБ)")
+        elif args.command == "site":
+            cmd_site(args)
         elif args.command == "web":
             configure_proxy(args.proxy)
             serve(args.host, args.port)

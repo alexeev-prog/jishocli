@@ -2,6 +2,7 @@ import threading
 import unittest
 from unittest.mock import patch
 from http.server import ThreadingHTTPServer
+from urllib.error import HTTPError
 from urllib.request import urlopen
 
 from jishocli.web import Handler
@@ -38,9 +39,25 @@ class WebRouteTests(unittest.TestCase):
                                    ("/lesson/START-02", "Диалог"), ("/books?q=%E3%81%93%E3%81%93%E3%82%8D", "Книги"),
                                    ("/conversation", "Общение"), ("/shadowing", "Аудирование"),
                                    ("/builder", "Конструктор"), ("/random", "Случайное слово"),
-                                   ("/flashcards", "Карточки+"), ("/favorites", "Избранное")):
+                                   ("/flashcards", "Карточки+"), ("/favorites", "Избранное"),
+                                   ("/studio", "Студия сайтов")):
                 with urlopen(self.base + path, timeout=30) as response:
                     self.assertIn(expected, response.read().decode())
+
+    def test_studio_rejects_traversal_and_missing_site(self):
+        for path, status in (("/studio/files/abc/../../etc/passwd", 400),
+                             ("/studio/files/abc-def/index.html", 404),
+                             ("/studio/download/../x", 404)):
+            with self.assertRaises(HTTPError) as ctx:
+                urlopen(self.base + path, timeout=10)
+            self.assertEqual(ctx.exception.code, status, path)
+
+    def test_studio_form_is_configurable(self):
+        with urlopen(self.base + "/studio", timeout=15) as response:
+            html = response.read().decode()
+        for needle in ('name="theme"', 'name="density"', 'name="characters"',
+                       'name="sections"', "data-preset", "studio-form"):
+            self.assertIn(needle, html)
 
     def test_learn_shows_courses_and_vocab_is_separate(self):
         with urlopen(self.base + "/learn", timeout=10) as response:

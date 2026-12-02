@@ -7,13 +7,14 @@ import gzip
 import html
 import json
 import logging
+import mimetypes
 import random
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, quote, urlparse
+from urllib.parse import parse_qs, quote, unquote, urlparse
 
 from . import kana, quiz as quiz_engine, exam as exam_engine, conversation as convo_engine
-from . import pronunciation
+from . import pronunciation, sitegen
 from .api import (ApiError, anilist_detail, cached_image, detect_language, fetch_bytes,
                   is_allowed_image_url, kanji_info, kanji_strokes, learn_vocab,
                   mangadex_chapters, mangadex_languages, mangadex_manga, mangadex_pages,
@@ -494,7 +495,7 @@ body{background:#fff;color:#000}.panel,.result,.card{box-shadow:none;border-colo
 html.smooth-off{scroll-behavior:auto}
 html.no-motion *,html.no-motion *::before,html.no-motion *::after{
 animation:none!important;transition:none!important;scroll-behavior:auto!important}
-@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 @media(max-width:1180px){.nav{display:none}.header-inner{gap:10px}}
 @media(max-width:820px){.head-search{display:none}.header-inner{padding:10px 0}}
 @media(max-width:700px){.wrap{width:min(100% - 28px,var(--maxw))}.hero{padding:40px 0 28px}
@@ -507,6 +508,80 @@ animation:none!important;transition:none!important;scroll-behavior:auto!importan
 .footer-grid{grid-template-columns:1fr}.brand h1{font-size:16px}.hanko{width:30px;height:30px;font-size:17px}
 .drawer-head{padding:12px 14px}.drawer-group{padding:12px 14px}.actions .btn{width:100%}}
 @media(max-width:340px){.controls .theme-toggle{display:none}}
+/* modern design layer */
+body{background-color:var(--paper);background-image:
+radial-gradient(900px 600px at 12% -10%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 60%),
+radial-gradient(780px 520px at 92% 0%,color-mix(in srgb,var(--accent-2) 9%,transparent),transparent 55%);
+background-repeat:no-repeat;background-attachment:fixed;animation:pageIn .42s ease both}
+@keyframes pageIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.site-header{backdrop-filter:blur(20px) saturate(150%);
+background:color-mix(in srgb,var(--panel) 74%,transparent)}
+.site-header.scrolled{box-shadow:0 18px 44px rgba(0,0,0,.10)}
+:root.dark .site-header.scrolled{box-shadow:0 18px 46px rgba(0,0,0,.6)}
+.brand .hanko{transition:transform .45s cubic-bezier(.2,.9,.2,1),box-shadow .3s}
+.brand:hover .hanko{transform:rotate(-8deg) scale(1.07);box-shadow:0 10px 26px var(--accent-soft)}
+.btn{position:relative;overflow:hidden;isolation:isolate;
+transition:transform .2s cubic-bezier(.2,.8,.2,1),background .2s,border-color .2s,box-shadow .25s,color .2s}
+.btn:hover{box-shadow:0 14px 30px color-mix(in srgb,var(--accent) 22%,transparent)}
+.btn:active{transform:translateY(0) scale(.985)}
+.btn:after{content:"";position:absolute;inset:-40% -70%;z-index:0;pointer-events:none;opacity:0;
+background:linear-gradient(115deg,transparent 35%,rgba(255,255,255,.38) 50%,transparent 65%);
+transform:translateX(-55%) rotate(8deg);transition:transform .65s ease,opacity .3s ease}
+.btn:hover:after{opacity:1;transform:translateX(55%) rotate(8deg)}
+.card{position:relative;overflow:hidden;isolation:isolate}
+.card:after{content:"";position:absolute;inset:0;z-index:0;pointer-events:none;opacity:0;
+transition:opacity .4s ease;
+background:linear-gradient(130deg,transparent 30%,var(--accent-soft),transparent 75%)}
+.card:hover:after{opacity:.85}
+.card .ico{transition:transform .32s cubic-bezier(.2,.8,.2,1)}
+.card:hover .ico{transform:translateY(-2px) scale(1.08)}
+.navgroup .dropdown{display:flex;opacity:0;visibility:hidden;pointer-events:none;
+transform:translateY(-6px) scale(.98);animation:none;
+transition:opacity .18s ease,transform .18s ease,visibility .18s;
+background:color-mix(in srgb,var(--panel) 90%,transparent);
+backdrop-filter:blur(16px) saturate(140%);box-shadow:0 18px 44px rgba(0,0,0,.14)}
+.navgroup:hover .dropdown,.navgroup[open] .dropdown{opacity:1;visibility:visible;pointer-events:auto;
+transform:none;animation:none}
+.kana-cell,.result,.panel{transition:box-shadow .25s ease,border-color .2s ease,transform .25s ease}
+@media(hover:hover){
+.result:hover{box-shadow:0 12px 28px color-mix(in srgb,var(--accent) 8%,transparent)}
+.kana-cell:hover{box-shadow:0 16px 32px var(--accent-soft)}}
+.drawer,.cmd-box,#trans-panel,#shortcuts{background:color-mix(in srgb,var(--panel) 86%,transparent);
+backdrop-filter:blur(18px) saturate(150%)}
+.cmd{backdrop-filter:blur(6px)}
+*{scrollbar-width:thin;scrollbar-color:color-mix(in srgb,var(--muted) 60%,transparent) transparent}
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-thumb{background:color-mix(in srgb,var(--muted) 55%,transparent);border-radius:99px}
+::-webkit-scrollbar-track{background:transparent}
+.score-ring{--pct:0;width:132px;height:132px;border-radius:50%;margin:0 auto 10px;
+display:grid;place-items:center;background:conic-gradient(var(--accent) calc(var(--pct)*1%),var(--soft) 0)}
+.score-ring>div{width:108px;height:108px;border-radius:50%;background:var(--panel);
+display:grid;place-items:center;text-align:center;box-shadow:inset 0 0 0 1px var(--line)}
+.draw-score .score-ring .num,.write-total .score-ring .num{font:32px/1.1 Georgia,serif;color:var(--accent)}
+.write-total .score-ring{width:152px;height:152px}
+.write-total .score-ring>div{width:124px;height:124px}
+@media(max-width:700px){
+.site-header{backdrop-filter:blur(12px) saturate(130%)}
+.drawer,.cmd-box,#trans-panel,#shortcuts,.navgroup .dropdown{backdrop-filter:blur(12px) saturate(125%)}
+body{background-attachment:scroll}
+.btn:after{display:none}}
+/* motion polish */
+.tabs a,.tabs button,.chips a,.chips button{transition:transform .18s ease,background .18s ease,
+color .18s ease,border-color .18s ease,box-shadow .18s ease}
+.tabs a:hover,.tabs button:hover,.chips a:hover,.chips button:hover{transform:translateY(-1px)}
+.word-menu[open],.flash-answer[open],.drawer-items.open{animation:softIn .24s ease both}
+@keyframes softIn{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+#toast{transition:opacity .25s ease,transform .38s cubic-bezier(.2,.9,.2,1),visibility .25s}
+.progress i,.reader-bar i{background:linear-gradient(90deg,var(--accent),var(--accent-2))}
+.word-chip{transition:transform .2s ease,box-shadow .25s ease,border-color .2s ease}
+@media(hover:hover){.word-chip:hover{transform:translateY(-2px)}}
+.score-ring{animation:ringIn .45s cubic-bezier(.2,.9,.2,1) both}
+@keyframes ringIn{from{transform:scale(.94);opacity:.35}to{transform:none;opacity:1}}
+@media(max-width:460px){
+.drawer,.cmd-box,#trans-panel,#shortcuts,.navgroup .dropdown{backdrop-filter:none;background:var(--panel)}
+.site-header{backdrop-filter:blur(8px) saturate(120%)}}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))){
+.site-header,.drawer,.cmd-box,#trans-panel,#shortcuts,.navgroup .dropdown{background:var(--panel)}}
 """
 
 JS = """
@@ -650,6 +725,10 @@ if(en.isIntersecting){en.target.classList.add('in');io.unobserve(en.target);}});
 {rootMargin:'0px 0px -6% 0px',threshold:0.06});
 nodes.forEach((el,i)=>{el.classList.add('reveal');el.style.transitionDelay=Math.min((i%5)*45,180)+'ms';io.observe(el);});}
 else nodes.forEach(el=>el.classList.add('in'));
+document.querySelectorAll('.grid').forEach(grid=>{[...grid.children].forEach((el,i)=>{
+if(!el.style.animationDelay)el.style.animationDelay=Math.min(i*45,270)+'ms';});});
+document.querySelectorAll('.kana-grid').forEach(grid=>{[...grid.children].forEach((el,i)=>{
+if(!el.style.animationDelay)el.style.animationDelay=Math.min(i*18,220)+'ms';});});
 const header=document.querySelector('.site-header'),kanji=document.querySelector('.hero .kanji-bg'),
 glow=document.querySelector('.hero-glow');let ticking=false;
 function paint(){const y=window.scrollY||0;
@@ -737,6 +816,15 @@ list.map((a,i)=>'<div class="result"><span class="tag">'+(i+1)+' · '+(a.ok?'в�
 ' <button class="speak" onclick="speak(this.dataset.t)" data-t="'+esc(a.answer)+'">озвучить</button></p>'+
 '<p class="muted">'+esc(a.explain)+'</p></div>').join('');
 box.scrollIntoView({behavior:'smooth'});}
+function animateScore(ring,num,target){const doc=document.documentElement;
+const reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+if(doc.classList.contains('no-motion')||reduce){if(ring)ring.style.setProperty('--pct',target);
+if(num)num.textContent=target+'%';return;}
+const start=performance.now(),dur=680;
+function step(t){const k=Math.min(1,(t-start)/dur),e=1-Math.pow(1-k,3),v=target*e;
+if(ring)ring.style.setProperty('--pct',v);if(num)num.textContent=Math.round(v)+'%';
+if(k<1)requestAnimationFrame(step);}
+requestAnimationFrame(step);}
 function initDraw(){const wrap=document.querySelector('.draw-wrap');if(!wrap)return;
 const c=document.getElementById('user-canvas'),ctx=c.getContext('2d'),diff=document.getElementById('diff-canvas');
 function ink(){ctx.strokeStyle=getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()||'#c0392b';}
@@ -764,7 +852,11 @@ else if(up&&!nearG){r=59;g=91;b=219;}
 const i=p*4;data[i]=r;data[i+1]=g;data[i+2]=b;data[i+3]=a;}
 dctx.putImageData(img,0,0);}
 const msg=res.pct>=85?'Отлично, знак уверенно узнаваем.':res.pct>=65?'Хорошо: уточните пропорции и порядок черт.':res.pct>=45?'Похоже: проверьте наклон и длину штрихов.':'Попробуйте ещё раз, ведя линию по образцу.';
-out.innerHTML='<div class="num">'+res.pct+'%</div><div class="muted">покрытие '+Math.round(res.cov*100)+'% · точность '+Math.round(res.pre*100)+'% · допуск '+res.tolerance+' px</div><p>'+msg+'</p>';};}
+out.innerHTML='<div class="score-ring" id="draw-ring"><div><div class="num" id="draw-num">0%</div>'+
+'<div class="muted small">совпадение</div></div></div>'+
+'<div class="muted">покрытие '+Math.round(res.cov*100)+'% · точность '+Math.round(res.pre*100)+
+'% · допуск '+res.tolerance+' px</div><p>'+msg+'</p>';
+animateScore(document.getElementById('draw-ring'),document.getElementById('draw-num'),res.pct);};}
 function nearMask(mask,w,h,r){const integral=new Uint32Array((w+1)*(h+1));
 for(let y=0;y<h;y++){let row=0;for(let x=0;x<w;x++){row+=mask[y*w+x];integral[(y+1)*(w+1)+x+1]=integral[y*(w+1)+x+1]+row;}}
 const out=new Uint8Array(w*h);
@@ -822,7 +914,10 @@ const out=document.getElementById('write-total');
 if(!count){out.innerHTML='<p class="muted">Нарисуйте хотя бы один знак.</p>';return;}
 const avg=Math.round(total/count);
 const msg=avg>=85?'Отличная работа — слово читается уверенно.':avg>=65?'Хорошо: проверьте пропорции отдельных знаков.':avg>=45?'Неплохо: повторите знаки с низкой оценкой.':'Попробуйте ещё раз по порядку черт.';
-out.innerHTML='<div class="num">'+avg+'%</div><div class="muted">средняя оценка по '+count+' знакам</div><p>'+msg+'</p>';
+out.innerHTML='<div class="score-ring" id="write-ring"><div><div class="num" id="write-num">0%</div>'+
+'<div class="muted small">среднее</div></div></div>'+
+'<div class="muted">средняя оценка по '+count+' знакам</div><p>'+msg+'</p>';
+animateScore(document.getElementById('write-ring'),document.getElementById('write-num'),avg);
 const key='jishocli:writing:'+(grid.dataset.text||'');const prev=Number(localStorage.getItem(key)||0);
 if(avg>prev){try{localStorage.setItem(key,String(avg));}catch(e){}}}
 function clearWriting(){const grid=document.getElementById('write-grid');if(!grid||!grid._blocks)return;
@@ -989,7 +1084,8 @@ NAV_GROUPS = [
               ("/kanji", "Кандзи", "pen"), ("/draw", "Письмо", "pen"),
               ("/write", "Слова и фразы", "layers"), ("/ocr", "OCR", "ocr")]),
     ("Культура", [("/anime", "Аниме", "tv"), ("/manga", "Манга", "layers"),
-                  ("/books", "Книги", "book"), ("/reader", "Читалка", "reader"), ("/facts", "Факты", "globe")]),
+                  ("/books", "Книги", "book"), ("/reader", "Читалка", "reader"), ("/facts", "Факты", "globe"),
+                  ("/studio", "Студия сайтов", "sparkle")]),
 ]
 
 ACCENTS = [("#c0392b", "красный"), ("#3b5bdb", "индиго"), ("#5a7d4f", "матча"),
@@ -1105,6 +1201,7 @@ def page(title: str, body: str, path: str = "", ocr: bool = False, focus: bool =
                      for group_name, items in NAV_GROUPS for href, text, _ico in items]
     palette_items += [
         {"label": "Случайное слово", "group": "Действие", "href": "/random"},
+        {"label": "Студия сайтов", "group": "Действие", "href": "/studio"},
         {"label": "Совет дня", "group": "Действие", "href": "/tips"},
         {"label": "Новый смешанный тест", "group": "Действие", "href": "/quiz?type=mixed&count=10"},
         {"label": "Экзамен JLPT", "group": "Действие", "href": "/exam"},
@@ -1249,6 +1346,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/ocr":
             return self.ocr_post(body)
         data = parse_qs(body.decode("utf-8", "replace"))
+        if path == "/studio":
+            return self.studio_build(data)
         if path == "/complete":
             complete(self.store, data.get("id", ["01"])[0])
             return self.redirect(f"/lesson/{data.get('id', ['01'])[0]}")
@@ -1372,6 +1471,7 @@ class Handler(BaseHTTPRequestHandler):
             "/favorites": lambda: self.favorites_page(),
             "/stats": lambda: self.stats(),
             "/facts": lambda: self.facts(q.get("q", [""])[0]),
+            "/studio": lambda: self.studio(q),
             "/api/translate": lambda: self.api_translate(q),
             "/api/tts": lambda: self.tts(q),
             "/image": lambda: self.image(q.get("url", [""])[0]),
@@ -1380,6 +1480,10 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path.startswith("/lesson/"):
                 return self.lesson_page(path.rsplit("/", 1)[1])
+            if path.startswith("/studio/files/"):
+                return self.studio_file(path)
+            if path.startswith("/studio/download/"):
+                return self.studio_download(path.rsplit("/", 1)[1])
             if path == "/export.csv":
                 return self.send(self.store.export_csv().encode(), content_type="text/csv; charset=utf-8",
                                  extra={"Content-Disposition": 'attachment; filename="jishocli-cards.csv"'})
@@ -1441,7 +1545,9 @@ class Handler(BaseHTTPRequestHandler):
                   f"{len(self.store.data.get('mistakes', []))} записей — разберите слабые места"),
                  ("/lesson/LISTEN-01", "headphones", "Аудирование",
                   "Курс на слух: мора, っ, ん, сокращения"),
-                 ("/study", "cards", "Повторение", f"{len(self.store.cards)} карточек, серия {self.store.streak()} дн.")]
+                 ("/study", "cards", "Повторение", f"{len(self.store.cards)} карточек, серия {self.store.streak()} дн."),
+                 ("/studio", "sparkle", "Студия сайтов",
+                  "Фан-сайт на трёх языках с галереей и озвучкой")]
         for href, ico, title, sub in tiles:
             body += (f'<a class="card" href="{href}"><div class="ico">{icon(ico, 24)}</div>'
                      f'<h3>{title}</h3><p>{sub}</p></a>')
@@ -1956,6 +2062,7 @@ class Handler(BaseHTTPRequestHandler):
         relations = "".join(f'<a href="/title?kind={kind}&id={r["id"]}">{esc(r["title"])}</a> · '
                             for r in row.get("relations", []) if r.get("id")) or "—"
         actions = (f'<a class="btn sm" href="/vocab?kind={kind}&id={media_id}">{icon("book")} Учить слова</a> '
+                   + f'<a class="btn ghost sm" href="/studio?q={quote(row["title"])}">{icon("sparkle")} Собрать сайт</a> '
                    + (f'<a class="btn ghost sm" href="/reader?q={esc(row["title"])}">{icon("reader")} Читать</a> '
                       if kind == "manga" else "")
                    + (f'<a class="btn ghost sm" href="/download?url={esc(row["image"])}&name=cover.jpg">'
@@ -2743,6 +2850,244 @@ style="margin-top:8px">Кнопка</button></p>
                 body += (f'<div class="result"><h3>{esc(row.get("title", ""))}</h3>'
                          f'<p>{esc(row.get("extract", ""))}</p>{link(row.get("fullurl", "#"), "Wikipedia")}</div>')
         self.send(page("Япония", body, "/facts"))
+
+    # --- site studio ----------------------------------------------------------
+
+    def studio(self, q):
+        slug = q.get("slug", [""])[0]
+        error = q.get("error", [""])[0]
+        query = q.get("q", [""])[0]
+        subtype = q.get("kind", ["auto"])[0]
+        theme = q.get("theme", ["system"])[0]
+        accent = q.get("accent", ["shu"])[0]
+        density = q.get("density", ["comfortable"])[0]
+        characters = q.get("characters", ["12"])[0]
+        raw_sections = q.get("sections", [""])[0]
+        chosen_sections = {part for part in raw_sections.split(",") if part} or set(sitegen.SECTIONS)
+
+        kind_options = "".join(
+            f'<option value="{value}"{" selected" if value == subtype else ""}>{label}</option>'
+            for value, label in (("auto", "Авто: аниме, манга или факт"), ("anime", "Аниме"),
+                                 ("manga", "Манга"), ("fact", "Факт о Японии")))
+        theme_options = "".join(
+            f'<option value="{value}"{" selected" if value == theme else ""}>{label}</option>'
+            for value, label in (("system", "Как в системе"), ("light", "Светлая"), ("dark", "Тёмная")))
+        density_options = "".join(
+            f'<option value="{value}"{" selected" if value == density else ""}>{label}</option>'
+            for value, label in (("comfortable", "Комфортная"), ("compact", "Компактная")))
+        character_options = "".join(
+            f'<option value="{value}"{" selected" if str(value) == characters else ""}>{value}</option>'
+            for value in (8, 12, 18))
+        accent_inputs = "".join(
+            f'<label class="studio-accent"><input type="radio" name="accent" value="{key}"'
+            f'{" checked" if key == accent else ""}><i style="background:{color}"></i>'
+            f'{esc(sitegen.ACCENT_NAMES[key]["ru"])}</label>'
+            for key, color in sitegen.ACCENTS)
+        section_labels = (("about", "О произведении"), ("characters", "Персонажи"),
+                          ("staff", "Создатели"), ("gallery", "Галерея"),
+                          ("facts", "Факты и контекст"), ("recommendations", "Похожее"),
+                          ("relations", "Связи"), ("trailer", "Трейлер"), ("links", "Ссылки"))
+        section_inputs = "".join(
+            f'<label><input type="checkbox" name="sections" value="{key}"'
+            f'{" checked" if key in chosen_sections else ""}> {label}</label>'
+            for key, label in section_labels)
+
+        style = """<style>
+.studio-row{display:flex;gap:10px;flex-wrap:wrap}
+.studio-row .studio-input{flex:1;min-width:220px}
+.studio-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+.studio-field{display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--muted)}
+.studio-field select{width:100%}
+.studio-accents{display:flex;gap:10px;flex-wrap:wrap;min-height:34px;align-items:center}
+.studio-accent{display:inline-flex;align-items:center;gap:5px;font-size:12px;cursor:pointer}
+.studio-accent input{position:absolute;opacity:0;pointer-events:none}
+.studio-accent i{width:14px;height:14px;border-radius:50%;display:block;border:2px solid transparent}
+.studio-accent input:checked+i{box-shadow:0 0 0 2px var(--panel),0 0 0 4px var(--ink)}
+.studio-sections{border:1px solid var(--line);border-radius:10px;padding:10px 12px;
+display:flex;flex-wrap:wrap;gap:8px 16px;margin:0}
+.studio-sections legend{font-size:11px;letter-spacing:.12em;text-transform:uppercase;
+color:var(--muted);padding:0 6px}
+.studio-sections label{font-size:13px;display:inline-flex;gap:6px;align-items:center}
+.studio-actions{display:flex;justify-content:space-between;align-items:center;gap:12px;
+flex-wrap:wrap;margin-top:12px}
+.studio-actions .chips{margin:0}
+@media(max-width:760px){.studio-grid{grid-template-columns:1fr 1fr}}
+</style>"""
+        form = f"""{style}<form method="post" action="/studio" id="studio-form">
+<div class="panel" style="text-align:left;margin-bottom:16px">
+<div class="studio-row">
+<input class="studio-input" name="q" value="{esc(query)}" required
+ placeholder="Frieren, One Piece, чайная церемония">
+<select name="kind" aria-label="Тип темы">{kind_options}</select>
+<button class="btn" type="submit">{icon("sparkle")} Собрать сайт</button>
+</div>
+<div class="studio-grid">
+<label class="studio-field">Тема<select name="theme">{theme_options}</select></label>
+<label class="studio-field">Плотность<select name="density">{density_options}</select></label>
+<label class="studio-field">Персонажей<select name="characters">{character_options}</select></label>
+<label class="studio-field">Акцент<div class="studio-accents">{accent_inputs}</div></label>
+</div>
+<fieldset class="studio-sections"><legend>Разделы</legend>{section_inputs}</fieldset>
+<div class="studio-actions"><label><input type="checkbox" name="audio" value="1" checked>
+ японская озвучка</label>
+<div class="chips">
+<button type="button" class="btn ghost sm" data-preset="mini">Мини</button>
+<button type="button" class="btn ghost sm" data-preset="standard">Стандарт</button>
+<button type="button" class="btn ghost sm" data-preset="full">Полный</button>
+</div></div>
+</div></form>"""
+        script = """<script>(function(){
+var form=document.getElementById('studio-form');
+var presets={mini:['about','characters','gallery','links'],
+standard:['about','characters','staff','gallery','facts','recommendations','links'],
+full:['about','characters','staff','gallery','facts','recommendations','relations','trailer','links']};
+document.querySelectorAll('[data-preset]').forEach(function(btn){btn.addEventListener('click',function(){
+var list=presets[btn.getAttribute('data-preset')]||[];
+form.querySelectorAll('input[name="sections"]').forEach(function(input){
+input.checked=list.indexOf(input.value)>=0;});
+});});
+if(form){form.addEventListener('submit',function(){
+var btn=form.querySelector('button[type="submit"]');
+if(btn){btn.disabled=true;btn.innerHTML='Собираю сайт…';}});}
+})();</script>"""
+
+        body = lead("Студия сайтов",
+                    "Аниме, манга или факт о Японии — готовый фан-сайт на русском, английском "
+                    "и японском, с фото, персонажами, создателями и японской озвучкой.", form)
+        if error:
+            body += f'<p class="notice warn">{esc(error)}</p>'
+        body += ('<p class="muted small" style="margin:0 0 20px">Данные собираются из AniList и '
+                 'Wikipedia. Настройте тему, акцент, плотность и разделы — всё попадёт в готовый сайт. '
+                 'Сбор занимает до минуты.</p>')
+
+        manifest = sitegen.read_manifest(slug) if slug else {}
+        if manifest:
+            pages = manifest.get("pages") or {}
+            lang_links = "".join(
+                f'<a class="btn ghost sm" href="/studio/files/{slug}/{pages.get(code, "index.html")}" '
+                f'target="_blank" rel="noreferrer">{sitegen.LANG_LABEL[code]} · '
+                f'{sitegen.LANG_TITLE[code]}</a>' for code in sitegen.LANGS if pages.get(code))
+            preview_tabs = "".join(
+                f'<button type="button" class="btn ghost sm{" active" if code == "ru" else ""}" '
+                f'data-preview="{pages.get(code)}">{sitegen.LANG_LABEL[code]}</button>'
+                for code in sitegen.LANGS if pages.get(code))
+            titles = manifest.get("title") or {}
+            name = (titles.get("ru") or titles.get("english") or titles.get("native")
+                    or manifest.get("query") or "Сайт")
+            kind_label = {"anime": "аниме", "manga": "манга", "fact": "факт о Японии"}.get(
+                manifest.get("kind"), "сайт")
+            settings = manifest.get("options") or {}
+            sections_count = len(settings.get("sections") or [])
+            meta = (f"{kind_label} · {manifest.get('characters', 0)} персонажей · "
+                    f"{manifest.get('staff', 0)} создателей · {sections_count} разделов · "
+                    f"{manifest.get('generated', '')[:10]}")
+            body += (f'<div class="panel" style="margin-bottom:20px">'
+                     f'<div style="display:flex;justify-content:space-between;align-items:flex-start;'
+                     f'gap:16px;flex-wrap:wrap"><div><span class="tag">готовый сайт</span>'
+                     f'<h3 style="margin:6px 0 0">{esc(name)}</h3>'
+                     f'<p class="muted small">{esc(meta)}</p></div>'
+                     f'<div class="actions" style="justify-content:flex-start">'
+                     f'<a class="btn sm" href="/studio/files/{slug}/index.html" target="_blank" '
+                     f'rel="noreferrer">{icon("external")} Открыть</a>'
+                     f'<a class="btn ghost sm" href="/studio/download/{slug}">'
+                     f'{icon("download")} Скачать ZIP</a></div></div>'
+                     f'<div class="chips" style="margin:16px 0 8px">{preview_tabs}{lang_links}</div>'
+                     f'<iframe id="studio-preview" src="/studio/files/{slug}/index.html" '
+                     f'title="Предпросмотр сайта" loading="lazy" style="width:100%;height:72vh;'
+                     f'min-height:420px;border:1px solid var(--line);border-radius:var(--radius);'
+                     f'background:#fff"></iframe></div>')
+            body += (f'<script>(function(){{document.querySelectorAll("[data-preview]").forEach('
+                     f'function(btn){{btn.addEventListener("click",function(){{'
+                     f'document.querySelectorAll("[data-preview]").forEach(function(other){{'
+                     f'other.classList.remove("active");}});btn.classList.add("active");'
+                     f'var frame=document.getElementById("studio-preview");'
+                     f'if(frame){{frame.src="/studio/files/{slug}/"+btn.getAttribute("data-preview");}}'
+                     f'}});}});}})();</script>')
+            body += ('<div class="grid">'
+                     f'<div class="card"><div class="ico">{icon("globe", 24)}</div>'
+                     '<h3>Три локали</h3><p>Русская, английская и японская страницы с общим оформлением.</p></div>'
+                     f'<div class="card"><div class="ico">{icon("headphones", 24)}</div>'
+                     '<h3>Японская озвучка</h3><p>Название и описание читает синтез речи — прямо в браузере.</p></div>'
+                     f'<div class="card"><div class="ico">{icon("download", 24)}</div>'
+                     '<h3>Портативная папка</h3><p>ZIP открывается локально: ни сервера, ни сборки.</p></div></div>')
+        else:
+            if slug:
+                body += ('<p class="notice warn">Сайт не найден — возможно, кэш очищен. '
+                         'Соберите его заново.</p>')
+            body += ('<div class="grid">'
+                     f'<div class="card"><div class="ico">{icon("sparkle", 24)}</div>'
+                     '<h3>Что собирается</h3><p>Обложка, синопсис, персонажи с биографиями и сэйю, создатели, рейтинги, галерея и ссылки.</p></div>'
+                     f'<div class="card"><div class="ico">{icon("globe", 24)}</div>'
+                     '<h3>Локализация</h3><p>Wikipedia даёт тексты на трёх языках; недостающее переводится с пометкой.</p></div>'
+                     f'<div class="card"><div class="ico">{icon("volume", 24)}</div>'
+                     '<h3>Озвучка</h3><p>Японские название и описание сохраняются в MP3 рядом с сайтом.</p></div></div>')
+
+        recent = sitegen.list_sites(6)
+        if recent:
+            body += '<h2 class="section">Недавние сайты</h2><div class="grid">'
+            for item in recent:
+                item_titles = item.get("title") or {}
+                item_name = (item_titles.get("ru") or item_titles.get("english")
+                             or item_titles.get("native") or item.get("query") or "Сайт")
+                item_slug = item.get("slug") or ""
+                body += (f'<div class="card"><span class="tag">{esc(item.get("kind") or "сайт")}</span>'
+                         f'<h3>{esc(item_name)}</h3>'
+                         f'<p class="muted small">{esc(str(item.get("generated") or "")[:10])}</p>'
+                         f'<div class="actions" style="justify-content:flex-start">'
+                         f'<a class="btn ghost sm" href="/studio?slug={quote(item_slug)}">Открыть</a>'
+                         f'<a class="btn ghost sm" href="/studio/download/{quote(item_slug)}">ZIP</a></div></div>')
+            body += '</div>'
+        self.send(page("Студия сайтов", body + script, "/studio"))
+
+    def studio_build(self, data):
+        query = data.get("q", [""])[0].strip()
+        kind = data.get("kind", ["auto"])[0]
+        audio = data.get("audio", [""])[0] in {"1", "on", "true", "yes"}
+        options = {
+            "theme": data.get("theme", ["system"])[0],
+            "accent": data.get("accent", ["shu"])[0],
+            "density": data.get("density", ["comfortable"])[0],
+            "characters": data.get("characters", ["12"])[0],
+            "sections": data.get("sections", []),
+            "audio": audio,
+        }
+        if not query:
+            return self.redirect("/studio?error=" + quote("Укажите тему сайта."))
+        if kind not in {"auto", "anime", "manga", "fact"}:
+            kind = "auto"
+        try:
+            result = sitegen.generate(query, kind, audio=audio, options=options)
+        except ApiError as exc:
+            return self.redirect("/studio?error=" + quote(str(exc), safe=""))
+        except Exception as exc:
+            LOGGER.exception("Site generation failed")
+            return self.redirect("/studio?error=" + quote("Не удалось собрать сайт: " + str(exc), safe=""))
+        self.redirect("/studio?slug=" + quote(result["slug"]))
+
+    def studio_file(self, path):
+        rest = unquote(path[len("/studio/files/"):])
+        slug, _, relative = rest.partition("/")
+        try:
+            target = sitegen.site_file(slug, relative or "index.html")
+        except FileNotFoundError:
+            return self.send(page("404", lead("Файл не найден", "Соберите сайт заново из студии.")), 404)
+        except ValueError:
+            return self.send(page("Ошибка", lead("Недопустимый путь")), 400)
+        mime, _encoding = mimetypes.guess_type(target.name)
+        mime = mime or "application/octet-stream"
+        if mime.startswith("text/") or mime in {"application/javascript", "application/json",
+                                                "image/svg+xml"}:
+            mime += "; charset=utf-8"
+        self.send(target.read_bytes(), 200, mime,
+                  {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+    def studio_download(self, slug):
+        try:
+            archive = sitegen.site_zip(slug)
+        except (FileNotFoundError, ValueError):
+            return self.send(page("404", lead("Сайт не найден", "Соберите его заново из студии.")), 404)
+        self.send(archive.read_bytes(), 200, "application/zip",
+                  {"Content-Disposition": f'attachment; filename="{slug}.zip"'})
 
     def tts(self, q):
         text = q.get("q", [""])[0].strip()

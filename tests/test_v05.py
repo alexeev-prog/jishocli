@@ -408,6 +408,11 @@ class WebV05Tests(unittest.TestCase):
         self.assertIn("reader-pair", double)
         self.assertIn("гл. 2", single)
 
+    def test_design_layer_on_pages(self):
+        page_text = self.get("/")
+        self.assertIn("backdrop-filter", page_text)
+        self.assertIn("score-ring", page_text)
+
 
 def cli_web_handler():
     from jishocli.web import Handler
@@ -416,3 +421,13 @@ def cli_web_handler():
 
 if __name__ == "__main__":
     unittest.main()
+
+class DesignV09Tests(unittest.TestCase):
+    def test_design_layer_and_motion_guards(self):
+        from jishocli.web import CSS, JS
+        for needle in ("modern design layer", "backdrop-filter:blur(20px)",
+                       "prefers-reduced-motion:reduce", "*::before,*::after",
+                       "score-ring", "ringIn", "pageIn", "backdrop-filter:none"):
+            self.assertIn(needle, CSS)
+        for needle in ("animateScore", "draw-ring", "write-ring", "no-motion"):
+            self.assertIn(needle, JS)

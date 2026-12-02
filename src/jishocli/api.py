@@ -18,7 +18,7 @@ from urllib.request import ProxyHandler, Request, build_opener, urlopen
 from .util import DiskCache, TTLMemo, data_dir, parallel_map
 
 LOGGER = logging.getLogger("jishocli.api")
-UA = {"User-Agent": "jishocli/0.8", "Accept": "application/json"}
+UA = {"User-Agent": "jishocli/0.9", "Accept": "application/json"}
 
 # Remote metadata caches: they cut repeated round-trips to Jisho, MangaDex,
 # Wikipedia and the translation service to a single file read.
@@ -469,6 +469,8 @@ def _anilist_row(m: dict) -> dict:
     return {
         "anilist_id": m.get("id"),
         "title": title.get("english") or title.get("romaji") or "—",
+        "title_romaji": title.get("romaji") or "",
+        "title_english": title.get("english") or "",
         "title_japanese": title.get("native") or "",
         "type": m.get("format"), "status": m.get("status"),
         "score": round(score / 10, 1) if score else None,
@@ -476,7 +478,8 @@ def _anilist_row(m: dict) -> dict:
         "genres": [{"name": g} for g in m.get("genres", [])],
         "synopsis": re.sub(r"<[^>]+>", "", m.get("description") or ""),
         "url": m.get("siteUrl") or "",
-        "image": (m.get("coverImage") or {}).get("large"),
+        "image": (m.get("coverImage") or {}).get("extraLarge")
+                 or (m.get("coverImage") or {}).get("large"),
         "year": (m.get("startDate") or {}).get("year") or m.get("seasonYear"),
         "season": m.get("season"), "popularity": m.get("popularity"),
         "favourites": m.get("favourites"), "duration": m.get("duration"),
@@ -489,25 +492,57 @@ def _anilist_row(m: dict) -> dict:
     }
 
 
+def _anilist_url(node: dict) -> str:
+    kind = "manga" if node.get("type") == "MANGA" else "anime"
+    return f"https://anilist.co/{kind}/{node.get('id')}"
+
+
+def _anilist_card(node: dict) -> dict:
+    titles = node.get("title") or {}
+    score = node.get("averageScore")
+    return {
+        "id": node.get("id"),
+        "format": node.get("format"),
+        "type": node.get("type"),
+        "title": titles.get("english") or titles.get("romaji") or titles.get("native") or "",
+        "native": titles.get("native") or "",
+        "image": (node.get("coverImage") or {}).get("extraLarge")
+                 or (node.get("coverImage") or {}).get("large"),
+        "score": round(score / 10, 1) if score else None,
+        "url": _anilist_url(node),
+    }
+
+
 def anilist_detail(media_id: int, kind: str) -> dict:
     gql = """
     query($id:Int,$t:MediaType) {
       Media(id:$id, type:$t) {
         id
         title { romaji english native }
-        format status averageScore meanScore episodes chapters volumes
+        synonyms
+        format status averageScore meanScore episodes chapters volumes duration
         genres description(asHtml:false) siteUrl
-        coverImage { large }
+        coverImage { extraLarge large }
         bannerImage
         startDate { year month day }
         endDate { year month day }
-        season seasonYear popularity favourites duration source
+        season seasonYear popularity favourites source
         studios(isMain:true) { nodes { name } }
-        tags { name rank }
-        nextAiringEpisode { episode airingAt }
+        tags { name rank description }
+        rankings { rank type context year season allTime }
+        nextAiringEpisode { episode airingAt timeUntilAiring }
         externalLinks { url site type language }
         trailer { id site }
-        relations { edges { relationType node { id title { romaji } } } }
+        relations { edges { relationType node {
+          id type format averageScore coverImage { extraLarge large }
+          title { romaji english native }
+        } } }
+        recommendations(perPage:6, sort:[RATING_DESC]) { nodes {
+          mediaRecommendation {
+            id type format averageScore coverImage { extraLarge large }
+            title { romaji english native }
+          }
+        } }
       }
     }
     """
@@ -518,16 +553,111 @@ def anilist_detail(media_id: int, kind: str) -> dict:
     m = data["data"]["Media"]
     row = _anilist_row(m)
     row["banner"] = m.get("bannerImage")
+    row["synonyms"] = [s for s in (m.get("synonyms") or []) if s][:8]
     row["mean_score"] = round(m["meanScore"] / 10, 1) if m.get("meanScore") else None
-    row["tags"] = [t["name"] for t in m.get("tags", []) if t.get("rank", 0) >= 60][:8]
+    tag_rows = [t for t in m.get("tags", []) if t.get("rank", 0) >= 40][:12]
+    row["tags"] = [t["name"] for t in tag_rows]
+    row["tag_details"] = [
+        {"name": t.get("name", ""), "rank": t.get("rank", 0),
+         "description": re.sub(r"<[^>]+>", "", t.get("description") or "")}
+        for t in tag_rows
+    ]
+    row["rankings"] = [
+        {"rank": r.get("rank"), "type": r.get("type"), "context": r.get("context"),
+         "year": r.get("year"), "season": r.get("season"), "all_time": r.get("allTime")}
+        for r in (m.get("rankings") or [])[:6]
+    ]
     row["start_date"] = m.get("startDate")
     row["end_date"] = m.get("endDate")
+    row["season"] = m.get("season")
+    row["season_year"] = m.get("seasonYear")
+    row["duration"] = m.get("duration")
+    row["popularity"] = m.get("popularity")
+    row["favourites"] = m.get("favourites")
+    row["source"] = m.get("source")
     row["next_episode"] = m.get("nextAiringEpisode")
-    row["relations"] = [{"relation": e.get("relationType"),
-                         "title": (e.get("node") or {}).get("title", {}).get("romaji", ""),
-                         "id": (e.get("node") or {}).get("id")}
-                        for e in (m.get("relations") or {}).get("edges", [])]
+    relations = []
+    for edge in (m.get("relations") or {}).get("edges", []):
+        node = edge.get("node") or {}
+        card = _anilist_card(node)
+        card["relation"] = edge.get("relationType")
+        relations.append(card)
+    row["relations"] = relations[:8]
+    recommendations = []
+    for node in (m.get("recommendations") or {}).get("nodes", []):
+        media = (node or {}).get("mediaRecommendation")
+        if media:
+            recommendations.append(_anilist_card(media))
+    row["recommendations"] = recommendations[:6]
     return row
+
+
+def anilist_cast(media_id: int, kind: str, limit: int = 12) -> dict:
+    """Characters with their Japanese voice actors plus the main staff.
+
+    Used by the site generator: a fan page needs faces and credits, not only
+    the synopsis that ``anilist_detail`` already returns.
+    """
+    gql = """
+    query($id:Int,$t:MediaType,$n:Int) {
+      Media(id:$id, type:$t) {
+        characters(page:1, perPage:$n, sort:[ROLE,RELEVANCE]) {
+          edges {
+            role
+            node {
+              id name { full native } image { large }
+              description(asHtml:false) gender age
+              dateOfBirth { year month day } bloodType favourites
+            }
+            voiceActors(language:JAPANESE) { name { full native } image { large } }
+          }
+        }
+        staff(page:1, perPage:$n, sort:[RELEVANCE]) {
+          edges { role node { id name { full native } image { large } } }
+        }
+      }
+    }
+    """
+    data = _request("https://graphql.anilist.co", payload={
+        "query": gql,
+        "variables": {"id": int(media_id), "t": kind.upper(), "n": min(max(limit, 1), 25)},
+    })
+    if data.get("errors"):
+        raise ApiError("AniList: " + (data["errors"][0].get("message") or "ошибка запроса"))
+    media = (data.get("data") or {}).get("Media") or {}
+    characters = []
+    for edge in (media.get("characters") or {}).get("edges") or []:
+        node = edge.get("node") or {}
+        names = node.get("name") or {}
+        actors = [a for a in (edge.get("voiceActors") or []) if a]
+        actor = (actors[0].get("name") or {}) if actors else {}
+        characters.append({
+            "id": node.get("id"),
+            "name": names.get("full") or "",
+            "native": names.get("native") or "",
+            "image": (node.get("image") or {}).get("large"),
+            "role": (edge.get("role") or "").lower(),
+            "description": re.sub(r"<[^>]+>", "", node.get("description") or ""),
+            "gender": node.get("gender") or "",
+            "age": node.get("age") or "",
+            "birthday": node.get("dateOfBirth") or None,
+            "blood_type": node.get("bloodType") or "",
+            "favourites": node.get("favourites") or 0,
+            "va": actor.get("full") or "",
+            "va_native": actor.get("native") or "",
+        })
+    staff = []
+    for edge in (media.get("staff") or {}).get("edges") or []:
+        node = edge.get("node") or {}
+        names = node.get("name") or {}
+        staff.append({
+            "id": node.get("id"),
+            "name": names.get("full") or "",
+            "native": names.get("native") or "",
+            "role": edge.get("role") or "",
+            "image": (node.get("image") or {}).get("large"),
+        })
+    return {"characters": characters, "staff": staff}
 
 
 def _media_tenrai(query: str, kind: str, limit: int) -> list[dict]:
@@ -609,6 +739,40 @@ def random_wiki(language: str = "ru") -> dict:
     page = next(iter(pages.values()))
     return {"title": page.get("title", ""), "extract": page.get("extract", ""),
             "url": page.get("fullurl", "")}
+
+
+def wiki_subject(query: str, language: str = "ru") -> dict:
+    """Best-matching Wikipedia article with intro text, link and lead image.
+
+    Unlike ``search_topics`` this keeps a longer intro and the page thumbnail,
+    which the site generator needs for its hero image.
+    """
+    if language not in {"ru", "en", "ja"}:
+        raise ApiError("Для Wikipedia доступны ru, en и ja.")
+    key = f"subject:{language}:{query.strip().lower()}"
+    cached = _WIKI_CACHE.get(key)
+    if isinstance(cached, dict):
+        return cached
+    params = urlencode({"action": "query", "format": "json", "generator": "search",
+                        "gsrsearch": query, "gsrlimit": 1, "prop": "extracts|info|pageimages",
+                        "exintro": 1, "explaintext": 1, "exsentences": 12, "inprop": "url",
+                        "piprop": "thumbnail", "pithumbsize": 1280})
+    data = _get(f"https://{language}.wikipedia.org/w/api.php?{params}")
+    if "error" in data:
+        raise ApiError("Wikipedia: " + data["error"].get("info", "ошибка запроса"))
+    pages = sorted((data.get("query") or {}).get("pages", {}).values(),
+                   key=lambda p: p.get("index", 0))
+    if not pages:
+        raise ApiError("Wikipedia: статья не найдена.")
+    page = pages[0]
+    extract = (page.get("extract") or "").strip()
+    if not extract:
+        raise ApiError("Wikipedia: пустая статья.")
+    row = {"title": page.get("title", ""), "extract": extract,
+           "url": page.get("fullurl", ""), "language": language,
+           "image": (page.get("thumbnail") or {}).get("source") or ""}
+    _WIKI_CACHE.put(key, row)
+    return row
 
 
 def search_kanji(character: str) -> dict:
